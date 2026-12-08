@@ -58,7 +58,7 @@ div[data-baseweb="input"] {
     position: relative;
     isolation: isolate;
     border-radius: 12px;
-    background: #181820 !important;
+    background: #050508 !important;
     overflow: hidden;
 }
 
@@ -86,7 +86,7 @@ div[data-baseweb="input"]::after {
     z-index: 0;
     inset: 2px;
     border-radius: 10px;
-    background: #181820;
+    background: #050508;
     pointer-events: none;
 }
 
