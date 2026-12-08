@@ -232,3 +232,30 @@ st.warning(
 
 if st.button("REFRESH DASHBOARD"):
     st.rerun()
+
+st.divider()
+st.subheader("Live XRP Market Data")
+
+if st.button("Refresh XRP Data"):
+    try:
+        from market_data import get_binance_data
+
+        data = get_binance_data()
+
+        st.success("Binance data connected.")
+
+        st.metric("XRP Price", f"${data['price']:.4f}")
+        st.metric("24-Hour Change", f"{data['change_24h']:.2f}%")
+        st.metric("1-Minute Change", f"{data['change_1m']:.4f}%")
+        st.metric("5-Minute Change", f"{data['change_5m']:.4f}%")
+
+        st.write(
+            f"24-hour volume: {data['volume_24h_xrp']:,.0f} XRP"
+        )
+
+        st.write(
+            f"1-minute volume: {data['volume_1m_xrp']:,.0f} XRP"
+        )
+
+    except Exception as e:
+        st.error(f"Binance connection failed: {e}")
