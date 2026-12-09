@@ -19,6 +19,7 @@ class PaperService:
         self.budget=500
         self.limit=500
         self.snapshot = None
+        self.kalshi_account_status = "not_configured"
 
     def state(self):
         with self.lock:
@@ -46,7 +47,7 @@ class PaperService:
             return dict(realized_pnl=realized, unrealized_pnl=unrealized, position_bid=bid,
                         cash=e.ledger.cash,spent=e.ledger.spent,active=e.active,
                         position=e.position,history=list(e.history),budget=self.budget,
-                        limit=self.limit,real_mode_locked=True)
+                        limit=self.limit,real_mode_locked=True,kalshi_account_status=self.kalshi_account_status)
 
     def control(self,body):
         with self.lock:

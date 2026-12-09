@@ -223,6 +223,12 @@ def run_worker():
         server = service.server(int(os.environ.get('PAPER_PORT', '8080')))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         threading.Thread(target=run_paper, args=(service, history_provider), daemon=True).start()
+        key_id = os.environ.get("KALSHI_READ_KEY_ID")
+        key_file = os.environ.get("KALSHI_READ_KEY_FILE")
+        if key_id or key_file:
+            from kalshi_read import monitor_account
+            service.kalshi_account_status = "checking"
+            threading.Thread(target=monitor_account, args=(service, key_id, key_file), daemon=True).start()
         logging.info('Paper service started; new entries disabled until activation.')
 
     while True:

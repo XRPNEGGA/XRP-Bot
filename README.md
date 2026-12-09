@@ -126,3 +126,23 @@ paper results depend on the quoted-price simulation and omit market depth,
 intraminute execution and session-wide capital limits. The existing
 XRP-only, Kalshi-only, combined and midpoint comparison is reported at the
 180-second reference cutoff.
+
+### Optional Kalshi account connection
+
+Public XRP market data and paper trading work without Kalshi credentials.
+To verify authenticated account access, configure a dedicated key for the
+production Kalshi API. Choose read-only permissions if the account offers that
+option. Add the key only to the **Northflank worker's** private secret settings.
+
+1. Mount the RSA private key as a private secret file, for example
+   `/secrets/kalshi-read.pem`.
+2. Set the worker variable `KALSHI_READ_KEY_FILE` to that path and
+   `KALSHI_READ_KEY_ID` to the corresponding Kalshi key ID.
+3. After a reviewed deployment, open **Modes** and check for **Kalshi read-only
+   access verified**. The check runs once a minute when configured and the paper
+   service is enabled. Leave both settings unset to disable it.
+
+The worker signs only a fixed `GET /trade-api/v2/portfolio/balance` check.
+Only its connection status is sent to the dashboard. The endpoint response,
+keys, and signature stay on the worker. Do not put the key in Streamlit, GitHub,
+or a chat. Real Mode stays locked even when authentication succeeds.
