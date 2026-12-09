@@ -335,7 +335,8 @@ def _select_candle_at_or_before(candles, cutoff_ts):
             eligible.append((candle_ts, candle))
     if not eligible:
         return None, None
-    return max(eligible, key=lambda item: item[0])
+    candle_ts, candle = max(eligible, key=lambda item: item[0])
+    return candle, candle_ts
 
 
 def _aggregate_xrp_window(
