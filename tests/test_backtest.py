@@ -96,6 +96,17 @@ class ChronologicalBacktestTests(unittest.TestCase):
         self.assertIn("probability_min", metrics)
         self.assertIn("probability_max", metrics)
 
+    def test_feature_group_comparison_uses_matched_rows(self):
+        rows = make_rows(200)
+        rows[-1].update(yes_bid=None, yes_ask=None, kalshi_price=None)
+        report = run_chronological_backtest(rows)
+        comparison = report["results"]["test"]["matched_model_comparison"]
+        self.assertEqual(set(comparison), {"xrp_only", "kalshi_only", "combined", "market_baseline"})
+        for metrics in comparison.values():
+            self.assertEqual(metrics["count"], 29)
+        self.assertTrue(report["comparison_is_exploratory"])
+        self.assertFalse(report["live_trading_enabled"])
+
     def test_small_dataset_is_not_fitted(self):
         report = run_chronological_backtest(make_rows(20))
         self.assertEqual(report["status"], "insufficient_data")
