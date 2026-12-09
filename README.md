@@ -16,6 +16,7 @@ Each resolved contract produces a row with an outcome label and pre-expiry featu
 
 - Binance XRPUSDT 1-minute candles are aggregated only through 60 seconds before the Kalshi market close.
 - Kalshi 1-minute candles are selected only when their end timestamp is at or before that same feature cutoff.
+- Kalshi batch requests are sized using the shared time range multiplied by ticker count, staying below the documented 10,000-candle response cap; a failed batch is logged without discarding Binance-only observations.
 - Kalshi's supported candle intervals are 1, 60, and 1440 minutes; daily bars are not used as a proxy for a 15-minute contract.
 - Rows with insufficient Binance minute-candle coverage are excluded.
 - Rows record feature timestamps, candle coverage, candle age, contract strike metadata, and the resolved outcome.
