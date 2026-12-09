@@ -1,0 +1,23 @@
+name: XRP recorder pilot
+on:
+  push:
+    branches: [pilot/recorder-smoke, pilot/recorder-24h]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.ref_name == 'pilot/recorder-smoke'
+    uses: ./.github/workflows/recorder-segment.yml
+    with:
+      seconds: 90
+  pilot:
+    if: github.ref_name == 'pilot/recorder-24h'
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        segment: [1, 2, 3, 4, 5]
+    uses: ./.github/workflows/recorder-segment.yml
+    with:
+      seconds: 17280
+      segment: ${{ matrix.segment }}
