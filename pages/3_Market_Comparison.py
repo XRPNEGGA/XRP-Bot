@@ -3,12 +3,6 @@ import streamlit as st
 import requests
 from market_data import get_binance_data
 
-st.set_page_config(
-    page_title="XRP Market Comparison",
-    page_icon="⚖️",
-    layout="wide"
-)
-
 KALSHI_BASE = "https://external-api.kalshi.com/trade-api/v2"
 SERIES = "KXXRP15M"
 
@@ -17,16 +11,6 @@ st.markdown("""
 .stApp {
     background: #030308;
     color: #00BFFF;
-}
-header {
-    background: transparent !important;
-}
-footer, #MainMenu {
-    visibility: hidden;
-}
-.block-container {
-    max-width: 1200px;
-    padding-top: 2rem;
 }
 h1, h2, h3, p, label {
     color: #00BFFF;
@@ -41,7 +25,7 @@ div[data-testid="stMetric"] {
 """, unsafe_allow_html=True)
 
 st.title("XRP MARKET COMPARISON")
-st.caption("BINANCE SPOT  •  KALSHI CONTRACTS")
+st.caption("BINANCE SPOT • KALSHI CONTRACTS")
 st.divider()
 
 
@@ -69,9 +53,7 @@ def dollars(value):
 
 
 def money(value):
-    if value is None:
-        return "N/A"
-    return f"${value:.4f}"
+    return "N/A" if value is None else f"${value:.4f}"
 
 
 @st.fragment(run_every=5)
@@ -92,7 +74,7 @@ def comparison_panel():
                 "1 MINUTE CHANGE",
                 f"{binance['change_1m']:+.3f}%"
             )
-            st.caption("Source: Binance public market data")
+            st.caption("Binance public market data")
 
     except Exception as error:
         with left:
@@ -108,17 +90,17 @@ def comparison_panel():
                 st.warning("No open markets found for this series.")
                 st.caption(f"Series searched: {SERIES}")
             else:
-                market_options = {
+                options = {
                     market["ticker"]: market
                     for market in markets
                 }
 
-                selected_ticker = st.selectbox(
+                selected = st.selectbox(
                     "SELECT XRP CONTRACT",
-                    list(market_options.keys())
+                    list(options.keys())
                 )
 
-                market = market_options[selected_ticker]
+                market = options[selected]
 
                 yes_bid = dollars(market.get("yes_bid_dollars"))
                 yes_ask = dollars(market.get("yes_ask_dollars"))
@@ -131,7 +113,7 @@ def comparison_panel():
                     else None
                 )
 
-                st.write(market.get("title", selected_ticker))
+                st.write(market.get("title", selected))
                 st.metric("YES BID", money(yes_bid))
                 st.metric("YES ASK", money(yes_ask))
                 st.metric("YES MIDPOINT", money(yes_mid))
@@ -139,16 +121,15 @@ def comparison_panel():
                 st.metric("NO ASK", money(no_ask))
 
                 st.caption(
-                    f"Volume: {market.get('volume_fp', 'N/A')} contracts"
+                    f"Volume: {market.get('volume_fp', 'N/A')}"
                 )
                 st.caption(
                     f"Open interest: "
                     f"{market.get('open_interest_fp', 'N/A')}"
                 )
                 st.caption(
-                    f"Market status: {market.get('status', 'Unknown')}"
+                    f"Status: {market.get('status', 'Unknown')}"
                 )
-                st.caption("Source: Kalshi public market data")
 
     except Exception as error:
         with right:
@@ -157,15 +138,10 @@ def comparison_panel():
     st.divider()
     st.subheader("SIGNAL AGREEMENT")
     st.warning(
-        "NOT CALCULATED YET — Binance momentum and Kalshi "
-        "contract prices are displayed separately. A verified "
-        "probability model and fee/liquidity checks are still required."
+        "NOT CALCULATED — A verified probability model, "
+        "fee calculation and liquidity checks are still required."
     )
-
-    st.caption(
-        "This page is read-only. It does not place orders or "
-        "recommend a trade."
-    )
+    st.caption("This page is read-only. It cannot place trades.")
 
 
 comparison_panel()
