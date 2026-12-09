@@ -12,7 +12,8 @@ from historical_collector import collect_historical_data
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s"
+    format="%(asctime)s %(levelname)s %(message)s",
+    force=True
 )
 
 POLL_SECONDS = 30
@@ -26,6 +27,8 @@ historical_last_collected = None
 def historical_research_worker():
     global historical_cache
     global historical_last_collected
+
+    logging.info("HISTORICAL THREAD ENTERED.")
 
     while True:
         try:
@@ -49,6 +52,11 @@ def historical_research_worker():
                 "Historical research failed. Will retry later."
             )
 
+        logging.info(
+            "Next historical collection in %s seconds.",
+            HISTORICAL_REFRESH_SECONDS
+        )
+
         time.sleep(HISTORICAL_REFRESH_SECONDS)
 
 
@@ -58,9 +66,17 @@ def run_worker():
 
     research_thread = threading.Thread(
         target=historical_research_worker,
-        daemon=True
+        daemon=True,
+        name="historical-research"
     )
+
+    logging.info("Starting historical research thread.")
     research_thread.start()
+
+    logging.info(
+        "Historical research thread started: %s",
+        research_thread.is_alive()
+    )
 
     while True:
         try:
