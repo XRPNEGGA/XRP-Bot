@@ -1,6 +1,6 @@
 # Kalshi Demo connection check
 
-This one-shot job verifies a key from Kalshi Demo by signing a balance request.
+This one-shot job verifies an Ed25519 or RSA key from Kalshi Demo by signing a balance request.
 It exits after printing a status line and requires no persistent volume. It
 prints no balance, credential or response body. The only destination is the
 official demo API. The production and paper workers are independent of this

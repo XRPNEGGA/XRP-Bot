@@ -7,7 +7,7 @@ import time
 import requests
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 
 DEMO_BALANCE_URL = "https://external-api.demo.kalshi.co/trade-api/v2/portfolio/balance"
 BALANCE_PATH = "/trade-api/v2/portfolio/balance"
@@ -18,16 +18,20 @@ def check(key_id, key_file):
         return "missing demo key ID or private key file"
     try:
         key = serialization.load_pem_private_key(Path(key_file).read_bytes(), password=None)
-        if not isinstance(key, rsa.RSAPrivateKey):
-            return "invalid demo RSA key"
         stamp = str(time.time_ns() // 1_000_000)
-        signature = key.sign(
-            (stamp + "GET" + BALANCE_PATH).encode(),
-            padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.DIGEST_LENGTH),
-            hashes.SHA256(),
-        )
+        message = (stamp + "GET" + BALANCE_PATH).encode()
+        if isinstance(key, ed25519.Ed25519PrivateKey):
+            signature = key.sign(message)
+        elif isinstance(key, rsa.RSAPrivateKey):
+            signature = key.sign(
+                message,
+                padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.DIGEST_LENGTH),
+                hashes.SHA256(),
+            )
+        else:
+            return "unsupported demo private key type"
     except (OSError, ValueError, TypeError, UnsupportedAlgorithm):
-        return "invalid or inaccessible demo RSA key"
+        return "invalid or inaccessible demo private key"
     try:
         with requests.get(
             DEMO_BALANCE_URL,
