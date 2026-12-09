@@ -1,4 +1,5 @@
 """One-shot credential check for Kalshi Demo."""
+import argparse
 import base64
 import os
 from pathlib import Path
@@ -13,33 +14,42 @@ DEMO_BALANCE_URL = "https://external-api.demo.kalshi.co/trade-api/v2/portfolio/b
 BALANCE_PATH = "/trade-api/v2/portfolio/balance"
 
 
+def load_key(key_file):
+    key = serialization.load_pem_private_key(Path(key_file).read_bytes(), password=None)
+    if not isinstance(key, (ed25519.Ed25519PrivateKey, rsa.RSAPrivateKey)):
+        raise ValueError("unsupported demo private key type")
+    return key
+
+
+def signed_headers(key_id, key, method, path):
+    stamp = str(time.time_ns() // 1_000_000)
+    message = (stamp + method + path).encode()
+    if isinstance(key, ed25519.Ed25519PrivateKey):
+        signature = key.sign(message)
+    else:
+        signature = key.sign(
+            message,
+            padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.DIGEST_LENGTH),
+            hashes.SHA256(),
+        )
+    return {
+        "KALSHI-ACCESS-KEY": key_id,
+        "KALSHI-ACCESS-TIMESTAMP": stamp,
+        "KALSHI-ACCESS-SIGNATURE": base64.b64encode(signature).decode("ascii"),
+    }
+
+
 def check(key_id, key_file):
     if not key_id or not key_file:
         return "missing demo key ID or private key file"
     try:
-        key = serialization.load_pem_private_key(Path(key_file).read_bytes(), password=None)
-        stamp = str(time.time_ns() // 1_000_000)
-        message = (stamp + "GET" + BALANCE_PATH).encode()
-        if isinstance(key, ed25519.Ed25519PrivateKey):
-            signature = key.sign(message)
-        elif isinstance(key, rsa.RSAPrivateKey):
-            signature = key.sign(
-                message,
-                padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.DIGEST_LENGTH),
-                hashes.SHA256(),
-            )
-        else:
-            return "unsupported demo private key type"
+        key = load_key(key_file)
     except (OSError, ValueError, TypeError, UnsupportedAlgorithm):
         return "invalid or inaccessible demo private key"
     try:
         with requests.get(
             DEMO_BALANCE_URL,
-            headers={
-                "KALSHI-ACCESS-KEY": key_id,
-                "KALSHI-ACCESS-TIMESTAMP": stamp,
-                "KALSHI-ACCESS-SIGNATURE": base64.b64encode(signature).decode("ascii"),
-            },
+            headers=signed_headers(key_id, key, "GET", BALANCE_PATH),
             allow_redirects=False,
             timeout=8,
         ) as response:
@@ -56,7 +66,14 @@ def check(key_id, key_file):
 
 
 def main():
-    failure = check(os.getenv("KALSHI_DEMO_KEY_ID"), os.getenv("KALSHI_DEMO_KEY_FILE"))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", nargs="?", choices=("check", "order-test"), default="check")
+    options = parser.parse_args()
+    key_id, key_file = os.getenv("KALSHI_DEMO_KEY_ID"), os.getenv("KALSHI_DEMO_KEY_FILE")
+    if options.command == "order-test":
+        from kalshi_demo.orders import run_order_test
+        return run_order_test(key_id, key_file)
+    failure = check(key_id, key_file)
     if failure:
         print(f"Kalshi Demo connection failed: {failure}.")
         return 1

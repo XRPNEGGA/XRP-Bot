@@ -26,3 +26,22 @@ environment first.
 
 The next separate integration check will exercise demo order placement and
 cancellation. No production credential is needed here.
+
+## One virtual order and cancellation
+
+For the separate order test, select the updated build and set its command
+arguments to `order-test`. Leave the Docker entrypoint intact. With no
+arguments the image still runs only the credential check.
+
+This explicit command selects an active XRP 15-minute market in **Kalshi Demo**
+and submits one post-only, 1¢ YES limit order for one virtual contract. It
+requests cancellation immediately, with a 30-second exchange expiry as a
+fallback, and checks the final fill and remaining quantity using the exchange's
+order record. It makes at most one submission per run. It never retries a
+submission. A resting order may fill before its cancellation reaches the
+exchange. The test logs the demo ticker, client order ID and final status, and
+does not print keys or balances.
+
+Run this test once. If the log says the submission or final state was
+unconfirmed, inspect the Demo account's order history before rerunning.
+Production execution remains separate.
