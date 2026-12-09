@@ -1,0 +1,56 @@
+"""Conservative simulated limit fills against public Kalshi depth."""
+from decimal import Decimal, InvalidOperation
+import time
+
+import requests
+
+from market_analysis import KALSHI_BASE_URL
+
+
+def book_fill(book, side, quantity, limit, *, selling):
+    """Use only the best executable level with a 50% displayed-depth allowance."""
+    book_side = side.lower() if selling else ("no" if side == "YES" else "yes")
+    levels = []
+    try:
+        for price, size in book["orderbook_fp"][f"{book_side}_dollars"]:
+            price = Decimal(str(price)) * 100
+            size = Decimal(str(size))
+            if price.is_finite() and size.is_finite() and 0 < price < 100 and size > 0:
+                levels.append((price, size))
+    except (KeyError, ValueError, InvalidOperation, TypeError):
+        return None
+    if not levels:
+        return None
+    price, size = max(levels)
+    if not selling:
+        price = 100 - price
+    if price != price.to_integral_value():
+        return None
+    if (selling and price < limit) or (not selling and price > limit):
+        return None
+    filled = min(quantity, int(size / 2))
+    # Model partial entries. Exits require a fill for the entire position.
+    if not filled or (selling and filled != quantity):
+        return None
+    return filled, int(price)
+
+
+def simulate_fill(ticker, side, quantity, limit, *, selling, closes_at):
+    time.sleep(1)
+    started = time.time()
+    if started >= closes_at:
+        return None
+    try:
+        response = requests.get(
+            f"{KALSHI_BASE_URL}/markets/{ticker}/orderbook",
+            params={"depth": 1}, timeout=3, allow_redirects=False,
+        )
+        if response.status_code != 200:
+            return None
+        payload = response.json()
+    except (requests.RequestException, ValueError):
+        return None
+    now = time.time()
+    if not started <= now < closes_at or now - started > 3:
+        return None
+    return book_fill(payload, side, quantity, limit, selling=selling)

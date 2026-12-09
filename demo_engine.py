@@ -11,7 +11,7 @@ class DemoEngine:
         self.active = False
         self.traded = set()
 
-    def step(self, ticker, probability, quotes, budget, limit, age, remaining):
+    def step(self, ticker, probability, quotes, budget, limit, age, remaining, *, execution=None):
         if self.position:
             p = self.position
             if p["ticker"] != ticker:
@@ -19,7 +19,13 @@ class DemoEngine:
             bid = quotes.get(p["side"], (None,None))[0]
             reason = exit_reason(bid,p["entry"],age,remaining)
             if reason:
-                self.close(p["quantity"]*bid,estimated_fee_cents(p["quantity"],bid),reason)
+                quantity = p["quantity"]
+                if execution is not None:
+                    fill = execution(ticker, p["side"], quantity, bid, selling=True)
+                    if fill is None:
+                        return
+                    quantity, bid = fill
+                self.close(quantity*bid,estimated_fee_cents(quantity,bid),reason)
             return
         if not self.active or not ticker or ticker in self.traded:
             return
@@ -29,10 +35,15 @@ class DemoEngine:
         choice = choose_entry(probability,quotes,available,age,remaining)
         if choice is None:
             return
-        _, side, n, ask, total = choice
+        _, side, n, ask, _ = choice
+        if execution is not None:
+            fill = execution(ticker, side, n, ask, selling=False)
+            if fill is None:
+                return
+            n, ask = fill
         fee = estimated_fee_cents(n,ask)
         self.ledger.debit(n*ask,fee,budget,limit)
-        self.position = dict(ticker=ticker,side=side,quantity=n,entry=ask,cost=total,entry_fee=fee)
+        self.position = dict(ticker=ticker,side=side,quantity=n,entry=ask,cost=n*ask+fee,entry_fee=fee)
         self.traded.add(ticker)
 
     def close(self, proceeds, fee, reason):

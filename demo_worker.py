@@ -3,6 +3,7 @@ import logging
 import time
 import requests
 from demo_live import run_cycle
+from demo_execution import simulate_fill
 from demo_market import apply_settlement
 from demo_store import save
 from demo_model import PaperProbabilityModel
@@ -27,7 +28,7 @@ def run_paper(service, history_provider):
                     r=requests.get(KALSHI_BASE_URL+"/markets/"+ticker,timeout=5)
                     r.raise_for_status()
                     apply_settlement(e,r.json()["market"])
-                run_cycle(e,model,snapshot,service.budget,service.limit)
+                run_cycle(e,model,snapshot,service.budget,service.limit,execution=simulate_fill)
                 save(e,service.path)
                 service.snapshot = snapshot
         except Exception:

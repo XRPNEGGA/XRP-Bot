@@ -3,7 +3,7 @@ import time
 from historical_collector import get_binance_candles, _aggregate_xrp_window
 from demo_market import timestamp, apply_snapshot
 
-def run_cycle(engine, model, snapshot, budget, limit, fetch_candles=get_binance_candles, clock=time.time):
+def run_cycle(engine, model, snapshot, budget, limit, fetch_candles=get_binance_candles, clock=time.time, *, execution=None):
     now = clock()
     cutoff = int(now)
     probabilities = {}
@@ -27,4 +27,4 @@ def run_cycle(engine, model, snapshot, budget, limit, fetch_candles=get_binance_
                     probabilities[ticker] = p
             except (KeyError, ValueError, TypeError, AttributeError):
                 continue
-    return apply_snapshot(engine,snapshot,probabilities,clock(),budget,limit)
+    return apply_snapshot(engine,snapshot,probabilities,clock(),budget,limit,execution=execution)

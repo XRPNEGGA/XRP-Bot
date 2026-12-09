@@ -22,7 +22,13 @@ The worker evaluates entries while the contract is open after a usable closed
 minute candle is available. Quotes and feature data must be fresh and the existing
 edge, spread, price and fee-inclusive budget checks still apply. Existing exit
 rules apply even to late entries, so expiry protection can close a position soon
-after entry. A paper fill is a simulated fill at the quoted price.
+after entry. Paper execution waits one second after a signal, then checks a fresh public
+Kalshi order book before simulating a fill at the same or better price. It uses
+at most half of the displayed size at the best level. Entries can partially fill.
+Exits require enough depth for the entire position, or remain open for later
+evaluation or official settlement. Closed positions use the same estimated
+fees and persistent paper ledger. This approximates fills without exchange
+queue position or liquidity guarantees.
 
 Paper trade and session budgets default to $5 and can be configured up to $100.
 Trade Again reactivates a stopped bot with its cumulative spending, cash and

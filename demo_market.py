@@ -2,6 +2,7 @@
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import math
+from functools import partial
 
 def timestamp(value):
     return datetime.fromisoformat(value.replace("Z","+00:00")).timestamp()
@@ -15,7 +16,7 @@ def cents(value):
         pass
     return None
 
-def apply_snapshot(engine, snapshot, probabilities, now, budget, limit):
+def apply_snapshot(engine, snapshot, probabilities, now, budget, limit, *, execution=None):
     try:
         age = now-timestamp(snapshot["timestamp"])
     except (KeyError, ValueError, TypeError, AttributeError):
@@ -30,7 +31,8 @@ def apply_snapshot(engine, snapshot, probabilities, now, budget, limit):
         if not ticker:
             continue
         try:
-            remaining = timestamp(market["close_time"])-now
+            closes_at = timestamp(market["close_time"])
+            remaining = closes_at-now
             if timestamp(market["open_time"]) > now or remaining <= 0:
                 continue
         except (KeyError, ValueError, TypeError, AttributeError):
@@ -40,7 +42,8 @@ def apply_snapshot(engine, snapshot, probabilities, now, budget, limit):
             continue
         quotes = {side: tuple(cents(market.get(side.lower()+"_"+field)) for field in ("bid","ask")) for side in ("YES","NO")}
         managing_position = engine.position is not None
-        engine.step(ticker,p,quotes,budget,limit,age,remaining)
+        simulate = partial(execution, closes_at=closes_at) if execution is not None else None
+        engine.step(ticker,p,quotes,budget,limit,age,remaining,execution=simulate)
         evaluated = True
         if managing_position or engine.position is not None:
             break
