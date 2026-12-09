@@ -119,14 +119,23 @@ def get_historical_markets(lookback_days=LOOKBACK_DAYS):
         start_ts
     )
 
-    # Recently archived markets can cross the rolling historical cutoff.
-    archived = _get_markets(
-        f"{KALSHI_BASE}/historical/markets",
-        {"series_ticker": SERIES_TICKER},
-        MAX_HISTORICAL_MARKET_PAGES,
-        "historical",
-        start_ts
-    )
+    # The live endpoint is queried with min_close_ts and cursor pagination.
+    # Only query the historical endpoint when the live endpoint did not cover
+    # the requested window. This avoids needless archived-page scans and
+    # reduces API load when all requested markets are already available.
+    archived = []
+    if not live:
+        logging.warning(
+            "Live market endpoint returned no resolved markets; "
+            "checking archived market history."
+        )
+        archived = _get_markets(
+            f"{KALSHI_BASE}/historical/markets",
+            {"series_ticker": SERIES_TICKER},
+            MAX_HISTORICAL_MARKET_PAGES,
+            "historical",
+            start_ts
+        )
 
     unique = {}
     for market in live + archived:
