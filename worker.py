@@ -32,13 +32,55 @@ def _merge_and_trim_history(existing, new_rows):
     combined = {}
     for row in list(existing or []) + list(new_rows or []):
         ticker = str(row.get("market_ticker") or "")
-        timestamp = int(row.get("timestamp") or 0)
+        timestamp = int(row.get("market_close_ts") or row.get("timestamp") or 0)
         if ticker and timestamp >= cutoff_ts:
             combined[ticker] = row
     return sorted(
         combined.values(),
-        key=lambda row: int(row.get("timestamp") or 0)
+        key=lambda row: int(
+            row.get("market_close_ts") or row.get("timestamp") or 0
+        )
     )
+
+
+def _history_quality_summary(rows):
+    rows = list(rows or [])
+    count = len(rows)
+    if not count:
+        return {
+            "historical_rows_with_outcome": 0,
+            "historical_rows_with_kalshi_candle": 0,
+            "historical_binance_coverage_avg": None,
+            "historical_kalshi_candle_age_avg_seconds": None
+        }
+
+    binance_coverages = [
+        float(row["binance_coverage"])
+        for row in rows
+        if row.get("binance_coverage") is not None
+    ]
+    kalshi_ages = [
+        float(row["kalshi_candle_age_seconds"])
+        for row in rows
+        if row.get("kalshi_candle_age_seconds") is not None
+    ]
+
+    return {
+        "historical_rows_with_outcome": sum(
+            1 for row in rows if row.get("outcome") in ("yes", "no")
+        ),
+        "historical_rows_with_kalshi_candle": sum(
+            1 for row in rows if row.get("kalshi_candle_available")
+        ),
+        "historical_binance_coverage_avg": (
+            round(sum(binance_coverages) / len(binance_coverages), 4)
+            if binance_coverages else None
+        ),
+        "historical_kalshi_candle_age_avg_seconds": (
+            round(sum(kalshi_ages) / len(kalshi_ages), 1)
+            if kalshi_ages else None
+        )
+    }
 
 
 def historical_research_worker():
@@ -71,6 +113,7 @@ def historical_research_worker():
                 ).isoformat()
                 historical_loading = False
                 count = len(historical_cache)
+                quality = _history_quality_summary(historical_cache)
 
             logging.info(
                 "IN-MEMORY HISTORICAL RESEARCH READY: %s observations "
@@ -79,6 +122,7 @@ def historical_research_worker():
                 HISTORICAL_LOOKBACK_DAYS,
                 len(data)
             )
+            logging.info("HISTORICAL CACHE QUALITY: %s", json.dumps(quality))
             time.sleep(HISTORICAL_REFRESH_SECONDS)
 
         except Exception:
@@ -113,7 +157,8 @@ def run_worker():
             markets = snapshot.get("kalshi_markets", [])
 
             with historical_lock:
-                historical_count = len(historical_cache)
+                historical_rows = list(historical_cache)
+                historical_count = len(historical_rows)
                 historical_date = historical_last_collected
                 loading = historical_loading
 
@@ -129,6 +174,7 @@ def run_worker():
                 "historical_loading": loading,
                 "historical_last_collected": historical_date,
                 "historical_storage": "in_memory_rebuilt_on_restart",
+                **_history_quality_summary(historical_rows),
                 "probability_model_validated": False,
                 "live_trading_enabled": False
             }
