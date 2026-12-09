@@ -12,6 +12,10 @@ def make_rows(count=200):
         rows.append({
             "market_ticker": f"TEST-{index}",
             "feature_timestamp": 1_800_000_000 + index * 900,
+            "market_open_ts": 1_800_000_000 + index * 900 - 840,
+            "market_close_ts": 1_800_000_000 + index * 900 + 60,
+            "kalshi_candle_timestamp": 1_800_000_000 + index * 900,
+            "binance_last_candle_timestamp": 1_800_000_000 + index * 900,
             "outcome": outcome,
             "xrp_open": 1.0,
             "xrp_high": 1.0 + abs(move) + 0.01,
@@ -68,6 +72,25 @@ class ChronologicalBacktestTests(unittest.TestCase):
         self.assertFalse(report["probability_model_validated"])
         self.assertFalse(report["live_trading_enabled"])
         self.assertFalse(report["trade_simulation_enabled"])
+
+
+    def test_future_feature_candles_are_rejected_and_audited(self):
+        rows = make_rows(60)
+        rows[0]["kalshi_candle_timestamp"] = rows[0]["feature_timestamp"] + 1
+        rows[1]["binance_last_candle_timestamp"] = rows[1]["feature_timestamp"] + 1
+        report = run_chronological_backtest(rows)
+        self.assertEqual(report["temporal_integrity"]["future_kalshi_candles"], 1)
+        self.assertEqual(report["temporal_integrity"]["future_binance_candles"], 1)
+        self.assertEqual(report["temporal_integrity"]["status"], "failed")
+        self.assertEqual(report["usable_rows"], 58)
+
+    def test_report_includes_prediction_distribution_and_confusion_matrix(self):
+        report = run_chronological_backtest(make_rows(200))
+        metrics = report["results"]["test"]["logistic_model"]
+        self.assertIn("predicted_yes_rate_at_50pct", metrics)
+        self.assertIn("confusion_matrix_at_50pct", metrics)
+        self.assertIn("probability_min", metrics)
+        self.assertIn("probability_max", metrics)
 
     def test_small_dataset_is_not_fitted(self):
         report = run_chronological_backtest(make_rows(20))
