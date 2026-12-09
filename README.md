@@ -34,8 +34,8 @@ Paper trade and session budgets default to $5 and can be configured up to $100.
 Trade Again reactivates a stopped bot with its cumulative spending, cash and
 history intact. To reset spending, stop the bot, wait for any open position to
 close, and confirm **Start New Paper Session**. A reset preserves cash, history
-and duplicate-entry protection. Real-money mode remains disabled and its $5
-trade and session limits include fees.
+and duplicate-entry protection. Real-money mode remains disabled. When enabled, the fee-inclusive trade
+amount and cumulative session limit will come from the settings in Bot Control.
 
 ## Historical feature timing
 
