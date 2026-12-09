@@ -57,3 +57,21 @@ python -m unittest discover -s tests -v
 ## Deploying
 
 The Northflank worker service uses `python worker.py`. This repository does not currently trigger automatic Northflank deployments; rebuild/redeploy the worker after updating the `main` branch.
+
+
+### Backtest diagnostics and temporal-integrity checks
+
+The historical worker emits separate `HISTORICAL BACKTEST SUMMARY`,
+`HISTORICAL BACKTEST VALIDATION`, and `HISTORICAL BACKTEST TEST` log
+entries so the later-period metrics can be found without copying one long JSON
+line. Metrics include predicted YES rate, probability range, and the
+50%-threshold confusion matrix to help investigate unexpectedly high accuracy.
+
+The collector records the timestamp of the final Binance candle included in
+each feature window. Before fitting, the backtest audits both Binance and
+Kalshi candle timestamps against the feature timestamp and checks that the
+feature timestamp falls inside the contract window. Rows with future-dated
+feature candles are excluded. If any temporal-integrity violation is detected,
+the report marks `results_research_usable` false and will not mark the model
+as beating the Kalshi midpoint baseline. These checks do not validate the
+Binance proxy against CF Benchmarks XRPUSD_RTI, and they do not enable trading.
