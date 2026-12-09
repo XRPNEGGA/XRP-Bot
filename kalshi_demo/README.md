@@ -45,3 +45,12 @@ does not print keys or balances.
 Run this test once. If the log says the submission or final state was
 unconfirmed, inspect the Demo account's order history before rerunning.
 Production execution remains separate.
+
+### Diagnose a rejected order
+
+Run `order-diagnose` as the CMD override for a read-only check. It selects the
+Demo XRP market and reports its exchange index and whether that index has
+enough virtual cash for the test. It submits no order. The regular order test
+uses the same per-index balance check before sending an order and logs the
+exchange's structured rejection code when available. It cannot move funds
+between indexes.

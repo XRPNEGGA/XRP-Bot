@@ -9,7 +9,7 @@ class KalshiDemoOrderTests(TestCase):
     def setUp(self):
         self.ticker = "KXXRP15M-EXAMPLE"
         self.market = {"markets": [{
-            "ticker": self.ticker, "status": "active",
+            "ticker": self.ticker, "status": "active", "exchange_index": 2,
             "close_time": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
         }]}
         self.accepted = {"order_id": "demo-123", "remaining_count": "1.00"}
@@ -21,22 +21,22 @@ class KalshiDemoOrderTests(TestCase):
     @patch("kalshi_demo.orders.time.sleep")
     @patch("kalshi_demo.orders.demo_request")
     def test_places_one_post_only_order_and_checks_confirmed_cancel(self, request, sleep):
-        request.side_effect = [self.market, self.accepted, {"order_id": "demo-123"},
+        request.side_effect = [self.market, {"balance": 10}, self.accepted, {"order_id": "demo-123"},
                                self.final(status="canceled", filled="0.00")]
         result = execute_demo_test("fixture", object())
         self.assertEqual(result["status"], "cancel confirmed")
-        self.assertEqual([call.args[2] for call in request.call_args_list], ["GET", "POST", "DELETE", "GET"])
-        body = request.call_args_list[1].kwargs["body"]
+        self.assertEqual([call.args[2] for call in request.call_args_list], ["GET", "GET", "POST", "DELETE", "GET"])
+        body = request.call_args_list[2].kwargs["body"]
         self.assertEqual(body["price"], "0.0100")
         self.assertEqual(body["count"], "1.00")
         self.assertTrue(body["post_only"])
         self.assertGreater(body["expiration_time"], 0)
-        self.assertEqual(request.call_args_list[2].kwargs["params"], {"market_ticker": self.ticker})
+        self.assertEqual(request.call_args_list[3].kwargs["params"], {"market_ticker": self.ticker})
 
     @patch("kalshi_demo.orders.time.sleep")
     @patch("kalshi_demo.orders.demo_request")
     def test_reconciles_a_fill_that_beat_cancel(self, request, sleep):
-        request.side_effect = [self.market, self.accepted, DemoTestError("not resting"),
+        request.side_effect = [self.market, {"balance": 10}, self.accepted, DemoTestError("not resting"),
                                self.final(status="executed", filled="1.00")]
         result = execute_demo_test("fixture", object())
         self.assertEqual(result["status"], "executed")
@@ -44,10 +44,10 @@ class KalshiDemoOrderTests(TestCase):
 
     @patch("kalshi_demo.orders.demo_request")
     def test_unknown_submission_is_not_retried(self, request):
-        request.side_effect = [self.market, DemoTestError("timeout")]
+        request.side_effect = [self.market, {"balance": 10}, DemoTestError("timeout")]
         with self.assertRaisesRegex(DemoTestError, "check Demo order history"):
             execute_demo_test("fixture", object())
-        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_count, 3)
 
     @patch("kalshi_demo.orders.demo_request")
     def test_no_market_no_order(self, request):
@@ -55,3 +55,11 @@ class KalshiDemoOrderTests(TestCase):
         with self.assertRaisesRegex(DemoTestError, "no active Demo XRP"):
             execute_demo_test("fixture", object())
         self.assertEqual(request.call_count, 1)
+
+    @patch("kalshi_demo.orders.demo_request")
+    def test_unfunded_shard_stops_before_posting(self, request):
+        request.side_effect = [self.market, {"balance": 0}]
+        with self.assertRaisesRegex(DemoTestError, "exchange index 2"):
+            execute_demo_test("fixture", object())
+        self.assertEqual([call.args[2] for call in request.call_args_list], ["GET", "GET"])
+        self.assertEqual(request.call_args.kwargs["params"], {"exchange_index": 2, "subaccount": 0})
