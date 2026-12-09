@@ -6,7 +6,11 @@ import time
 from datetime import datetime, timezone
 
 from market_analysis import get_market_snapshot
-from historical_collector import collect_historical_data
+from historical_collector import (
+    collect_historical_data,
+    load_historical_data_from_github,
+    save_historical_data_to_github
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -28,13 +32,28 @@ def historical_research_worker():
     print("HISTORICAL THREAD ENTERED - CHECK 20261209", flush=True)
     logging.info("HISTORICAL THREAD ENTERED.")
 
+    archived = load_historical_data_from_github()
+    with historical_lock:
+        historical_cache = archived
+    logging.info("Historical archive restored: %s observations.", len(archived))
+
     while True:
         try:
             logging.info("Starting background historical research.")
             data = collect_historical_data()
+            archived = save_historical_data_to_github(data)
 
             with historical_lock:
-                historical_cache = data
+                if archived is not None:
+                    historical_cache = archived
+                else:
+                    combined = {
+                        (str(row.get("market_ticker")), str(row.get("timestamp"))): row
+                        for row in historical_cache
+                    }
+                    for row in data:
+                        combined[(str(row.get("market_ticker")), str(row.get("timestamp")))] = row
+                    historical_cache = list(combined.values())
                 historical_last_collected = datetime.now(
                     timezone.utc
                 ).isoformat()
