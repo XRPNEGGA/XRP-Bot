@@ -134,8 +134,35 @@ def historical_research_worker():
                     historical_backtest_report = backtest_report
                 logging.info(
                     "HISTORICAL BACKTEST REPORT: %s",
-                    json.dumps(backtest_report, allow_nan=False)
+                    json.dumps(backtest_report, allow_nan=False, separators=(",", ":"))
                 )
+                logging.info(
+                    "HISTORICAL BACKTEST SUMMARY: %s",
+                    json.dumps({
+                        "status": backtest_report.get("status"),
+                        "usable_rows": backtest_report.get("usable_rows"),
+                        "split": backtest_report.get("split"),
+                        "temporal_integrity": backtest_report.get("temporal_integrity"),
+                        "test_logistic_brier_beats_kalshi_midpoint": backtest_report.get(
+                            "test_logistic_brier_beats_kalshi_midpoint"
+                        ),
+                        "probability_model_validated": backtest_report.get(
+                            "probability_model_validated"
+                        ),
+                        "live_trading_enabled": backtest_report.get(
+                            "live_trading_enabled"
+                        ),
+                    }, separators=(",", ":"))
+                )
+                for partition_name in ("validation", "test"):
+                    partition = backtest_report.get("results", {}).get(
+                        partition_name, {}
+                    )
+                    logging.info(
+                        "HISTORICAL BACKTEST %s: %s",
+                        partition_name.upper(),
+                        json.dumps(partition, separators=(",", ":"))
+                    )
             except Exception:
                 logging.exception(
                     "Historical backtest failed; collection remains available."
