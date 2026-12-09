@@ -1,6 +1,6 @@
 # XRP 15-Minute Kalshi Research Bot
 
-This repository currently runs a **read-only research worker** and Streamlit dashboard. It does not submit orders.
+This repository runs a research worker and Streamlit dashboard. The worker can also run an optional paper account. It does not submit exchange orders.
 
 ## Current worker behavior
 
@@ -10,11 +10,32 @@ This repository currently runs a **read-only research worker** and Streamlit das
 - Rebuilds the historical cache after a process restart; it does not require a GitHub token or CSV archive.
 - Retries temporary HTTP 429 and 5xx responses with bounded backoff.
 
+## Paper trading
+
+Bot Control activates and deactivates the paper worker. Live Trading shows the
+chart, paper P&L, positions and history. Market Comparison shows the current
+Binance XRP/USDT price and Kalshi contract quotes.
+
+The worker evaluates entries while the contract is open after a usable closed
+minute candle is available. Quotes and feature data must be fresh and the existing
+edge, spread, price and fee-inclusive budget checks still apply. Existing exit
+rules apply even to late entries, so expiry protection can close a position soon
+after entry. A paper fill is a simulated fill at the quoted price.
+
+Paper trade and session budgets default to $5 and can be configured up to $100.
+Trade Again reactivates a stopped bot with its cumulative spending, cash and
+history intact. To reset spending, stop the bot, wait for any open position to
+close, and confirm **Start New Paper Session**. A reset preserves cash, history
+and duplicate-entry protection. Real-money mode remains disabled and its $5
+trade and session limits include fees.
+
 ## Historical feature timing
 
-Each resolved contract produces a row with an outcome label and pre-expiry features:
+Each resolved contract produces pre-expiry observations at closed one-minute
+boundaries, plus fixed 180-second and 60-second reference observations where
+available:
 
-- Binance XRPUSDT 1-minute candles are aggregated only through 60 seconds before the Kalshi market close.
+- Binance XRPUSDT 1-minute candles are aggregated through each evaluation timestamp.
 - Kalshi 1-minute candles are selected only when their end timestamp is at or before that same feature cutoff.
 - Kalshi batch requests are sized using the shared time range multiplied by ticker count, staying below the documented 10,000-candle response cap; a failed batch is logged without discarding Binance-only observations.
 - Kalshi's supported candle intervals are 1, 60, and 1440 minutes; daily bars are not used as a proxy for a 15-minute contract.
@@ -48,15 +69,26 @@ These flags must remain false until the settlement-reference mismatch is address
 
 ## Run tests
 
-The historical feature-boundary and backtest tests use Python's standard library:
+The suite uses Python 3.11 in GitHub Actions. Install `requests` in the test environment and make Node.js available on `PATH` for the dashboard checks:
 
 ```bash
+python -m pip install requests
 python -m unittest discover -s tests -v
 ```
 
 ## Deploying
 
 The Northflank worker service uses `python worker.py`. This repository does not currently trigger automatic Northflank deployments; rebuild/redeploy the worker after updating the `main` branch.
+
+To connect the paper account, configure a private Northflank worker environment
+variable named `PAPER_SERVICE_TOKEN` with a secret of at least 32 characters.
+Set `PAPER_STATE_PATH` to a writable JSON file on a persistent volume. Route the
+worker's `PAPER_PORT` (default 8080) through a Northflank HTTPS endpoint reachable
+from the Streamlit server. In Streamlit secrets, set `PAPER_SERVICE_URL` to that
+HTTPS base URL and `PAPER_SERVICE_TOKEN` to the same secret. Deploy the worker
+and dashboard from the same reviewed revision so the dashboard can render the
+worker's paper P&L fields. Paper balances and P&L are simulated, and unrealized
+P&L uses a fresh position bid and an estimated closing fee.
 
 
 ### Backtest diagnostics and temporal-integrity checks
@@ -75,3 +107,20 @@ feature candles are excluded. If any temporal-integrity violation is detected,
 the report marks `results_research_usable` false and will not mark the model
 as beating the Kalshi midpoint baseline. These checks do not validate the
 Binance proxy against CF Benchmarks XRPUSD_RTI, and they do not enable trading.
+
+
+### Entry-timing replay
+
+The worker also logs `HISTORICAL ENTRY TIMING`. It compares first qualifying
+variable-time entry with the fixed 180-second and fixed 60-second references on
+the same later contracts. All three use the same XRP model and existing policy.
+The model still trains on 180-second reference features, using only outcomes
+recorded before the first replay market opens. Research does not promote or
+tune the active strategy.
+
+The replay evaluates one-minute closing quotes, uses the existing simulated fee
+and exit rules, and applies an independent $5 budget per contract. Reported
+paper results depend on the quoted-price simulation and omit market depth,
+intraminute execution and session-wide capital limits. The existing
+XRP-only, Kalshi-only, combined and midpoint comparison is reported at the
+180-second reference cutoff.

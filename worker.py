@@ -6,8 +6,9 @@ import time
 from datetime import datetime, timezone
 
 from market_analysis import get_market_snapshot
-from historical_collector import collect_historical_data
+from historical_collector import FEATURE_LAG_SECONDS, collect_historical_data
 from backtest import run_chronological_backtest
+from timing_research import compare_entry_timing
 
 logging.basicConfig(
     level=logging.INFO,
@@ -37,7 +38,7 @@ def _merge_and_trim_history(existing, new_rows):
         ticker = str(row.get("market_ticker") or "")
         timestamp = int(row.get("market_close_ts") or row.get("timestamp") or 0)
         if ticker and timestamp >= cutoff_ts:
-            combined[ticker] = row
+            combined[ticker, row.get("feature_timestamp")] = row
     return sorted(
         combined.values(),
         key=lambda row: int(
@@ -130,9 +131,18 @@ def historical_research_worker():
             logging.info("HISTORICAL CACHE QUALITY: %s", json.dumps(quality))
 
             try:
-                backtest_report = run_chronological_backtest(rows_for_backtest)
+                reference_rows = [
+                    row for row in rows_for_backtest
+                    if row["market_close_ts"] - row["feature_timestamp"] == FEATURE_LAG_SECONDS
+                ]
+                backtest_report = run_chronological_backtest(reference_rows)
+                timing_report = compare_entry_timing(rows_for_backtest)
                 with historical_lock:
-                    historical_backtest_report = backtest_report
+                    historical_backtest_report = dict(backtest_report, entry_timing=timing_report)
+                logging.info(
+                    "HISTORICAL ENTRY TIMING: %s",
+                    json.dumps(timing_report, allow_nan=False, separators=(",", ":")),
+                )
                 logging.info(
                     "HISTORICAL BACKTEST REPORT: %s",
                     json.dumps(backtest_report, allow_nan=False, separators=(",", ":"))

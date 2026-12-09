@@ -5,7 +5,7 @@ from demo_fees import estimated_fee_cents, affordable_contracts
 def choose_entry(probability, quotes, budget, age_seconds, remaining_seconds):
     if not all(math.isfinite(x) for x in (probability, age_seconds, remaining_seconds)):
         return None
-    if not 0 <= probability <= 1 or not 0 <= age_seconds <= 10 or remaining_seconds < 90:
+    if not 0 <= probability <= 1 or not 0 <= age_seconds <= 10 or remaining_seconds <= 0:
         return None
     candidates = []
     for side, p in (("YES", probability), ("NO", 1-probability)):

@@ -22,6 +22,7 @@ def apply_snapshot(engine, snapshot, probabilities, now, budget, limit):
         return "invalid_snapshot"
     if not math.isfinite(age) or not 0 <= age <= 10:
         return "stale_snapshot"
+    evaluated = False
     for market in snapshot.get("kalshi_markets", []):
         ticker = market.get("ticker")
         if engine.position and ticker != engine.position["ticker"]:
@@ -38,9 +39,12 @@ def apply_snapshot(engine, snapshot, probabilities, now, budget, limit):
         if not engine.position and (not isinstance(p,(int,float)) or not math.isfinite(p) or not 0 <= p <= 1):
             continue
         quotes = {side: tuple(cents(market.get(side.lower()+"_"+field)) for field in ("bid","ask")) for side in ("YES","NO")}
+        managing_position = engine.position is not None
         engine.step(ticker,p,quotes,budget,limit,age,remaining)
-        return "processed"
-    return "no_eligible_market"
+        evaluated = True
+        if managing_position or engine.position is not None:
+            break
+    return "processed" if evaluated else "no_eligible_market"
 
 def apply_settlement(engine, market):
     if market.get("status") not in ("settled","finalized"):

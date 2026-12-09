@@ -2,7 +2,10 @@
 import hmac
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from demo_fees import estimated_fee_cents
+from demo_market import cents, timestamp
 from demo_store import load, save
 
 class PaperService:
@@ -15,16 +18,52 @@ class PaperService:
         self.lock=threading.RLock()
         self.budget=500
         self.limit=500
+        self.snapshot = None
 
     def state(self):
         with self.lock:
             e=self.engine
-            return dict(cash=e.ledger.cash,spent=e.ledger.spent,active=e.active,
+            position = e.position
+            realized = sum(trade["net"] for trade in e.history)
+            bid = None
+            unrealized = None
+            if position and self.snapshot:
+                now = time.time()
+                age = now - timestamp(self.snapshot["timestamp"])
+                if 0 <= age <= 10:
+                    for market in self.snapshot["kalshi_markets"]:
+                        if market.get("ticker") != position["ticker"]:
+                            continue
+                        try:
+                            if timestamp(market["open_time"]) <= now < timestamp(market["close_time"]):
+                                bid = cents(market.get(position["side"].lower() + "_bid"))
+                        except (KeyError, ValueError, AttributeError, TypeError):
+                            pass
+                        break
+                if bid is not None:
+                    quantity = position["quantity"]
+                    unrealized = quantity * bid - estimated_fee_cents(quantity, bid) - position["cost"]
+            return dict(realized_pnl=realized, unrealized_pnl=unrealized, position_bid=bid,
+                        cash=e.ledger.cash,spent=e.ledger.spent,active=e.active,
                         position=e.position,history=list(e.history),budget=self.budget,
                         limit=self.limit,real_mode_locked=True)
 
     def control(self,body):
         with self.lock:
+            if body.get("action") == "new_session":
+                if self.engine.active or self.engine.position is not None:
+                    raise ValueError("Stop the bot and wait for any open position to close")
+                ledger = self.engine.ledger
+                if type(body.get("spent")) is not int or body["spent"] != ledger.spent:
+                    raise ValueError("Session spending changed; reload before starting a new session")
+                previous_spent = ledger.spent
+                ledger.spent = 0
+                try:
+                    save(self.engine, self.path)
+                except OSError:
+                    ledger.spent = previous_spent
+                    raise
+                return self.state()
             active=body.get("active")
             if type(active) is not bool:
                 raise ValueError("Invalid activation")
@@ -70,6 +109,8 @@ class PaperService:
                     if not isinstance(body,dict):
                         raise ValueError("Invalid body")
                     return self.respond(200,service.control(body))
+                except OSError:
+                    return self.respond(503,{"error":"Paper state could not be saved"})
                 except (ValueError,TypeError):
                     return self.respond(400,{"error":"Invalid control request"})
         return ThreadingHTTPServer(("0.0.0.0",port),Handler)

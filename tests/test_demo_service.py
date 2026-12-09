@@ -1,9 +1,12 @@
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 import requests
 from demo_service import PaperService
+from demo_store import load
 from demo_worker import run_paper
 
 class ServiceTests(unittest.TestCase):
@@ -28,6 +31,44 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(r.status_code,200)
         self.assertEqual(r.json()["cash"],10000)
         self.assertTrue(r.json()["real_mode_locked"])
+    def test_paper_pnl_uses_fresh_matching_bid_and_estimated_fees(self):
+        now = 1800000000
+
+        def stamp(seconds):
+            return datetime.fromtimestamp(seconds, timezone.utc).isoformat()
+
+        engine = self.service.engine
+        engine.active = True
+        quotes = {"YES": (48, 50), "NO": (50, 52)}
+        engine.step("A", .8, quotes, 500, 500, 0, 180)
+        snapshot = {
+            "timestamp": stamp(now),
+            "kalshi_markets": [
+                dict(ticker="B", yes_bid=.95),
+                dict(ticker="A", open_time=stamp(now - 720),
+                     close_time=stamp(now + 180), yes_bid=.70),
+            ],
+        }
+        self.service.snapshot = snapshot
+        with patch("demo_service.time.time", return_value=now):
+            state = self.service.state()
+            self.assertEqual(state["realized_pnl"], 0)
+            self.assertEqual(state["cash"], 9534)
+            self.assertEqual(state["position_bid"], 70)
+            self.assertEqual(state["unrealized_pnl"], 150)
+            snapshot["kalshi_markets"][1]["yes_bid"] = .40
+            self.assertEqual(self.service.state()["unrealized_pnl"], -122)
+
+        with patch("demo_service.time.time", return_value=now + 11):
+            self.assertIsNone(self.service.state()["unrealized_pnl"])
+            self.assertIsNone(self.service.state()["position_bid"])
+
+        engine.close(360, 16, "loss_limit")
+        state = self.service.state()
+        self.assertEqual(state["realized_pnl"], -122)
+        self.assertEqual(state["cash"], 9878)
+        self.assertIsNone(state["unrealized_pnl"])
+
     def test_controls(self):
         def post(body):
             return requests.post(self.url+"/control",headers=self.headers,json=body,timeout=3)
@@ -40,3 +81,44 @@ class ServiceTests(unittest.TestCase):
     def test_short_token(self):
         with self.assertRaises(ValueError):
             PaperService("unused","short")
+
+    def test_trade_again_and_explicit_new_session(self):
+        def post(**body):
+            return requests.post(self.url + "/control", headers=self.headers, json=body, timeout=3)
+
+        quotes = {"YES": (48, 50), "NO": (50, 52)}
+        engine = self.service.engine
+        self.assertEqual(post(active=True, budget=500, limit=500).status_code, 200)
+        engine.step("A", .8, quotes, 500, 500, 0, 180)
+        self.assertEqual(post(action="new_session", spent=466).status_code, 400)
+        self.assertEqual(post(active=False).status_code, 200)
+        self.assertEqual(post(action="new_session", spent=466).status_code, 400)
+        engine.settle("A", "YES")
+        reactivated = post(active=True, budget=500, limit=500).json()
+        self.assertEqual(reactivated["spent"], 466)
+        self.assertEqual(len(reactivated["history"]), 1)
+        engine.step("B", .8, quotes, 500, 500, 0, 120)
+        self.assertIsNone(engine.position)
+        self.assertEqual(post(active=False).status_code, 200)
+        self.assertEqual(post(action="new_session", spent=0).status_code, 400)
+        reset = post(action="new_session", spent=466).json()
+        self.assertEqual(reset["spent"], 0)
+        self.assertEqual(reset["cash"], reactivated["cash"])
+        self.assertEqual(reset["history"], reactivated["history"])
+        self.assertFalse(reset["active"])
+        restored = load(self.service.path)
+        self.assertEqual(restored.ledger.spent, 0)
+        self.assertEqual(restored.traded, {"A"})
+        self.assertEqual(len(restored.history), 1)
+        self.assertEqual(post(action="new_session", spent=466).status_code, 400)
+        self.assertEqual(post(active=True, budget=10000, limit=10000).status_code, 200)
+        self.assertEqual(post(active=False).status_code, 200)
+        self.assertEqual(post(active=True, budget=10000, limit=10001).status_code, 400)
+
+    def test_new_session_preserves_spending_if_save_fails(self):
+        self.service.engine.ledger.spent = 125
+        with patch("demo_service.save", side_effect=OSError("disk unavailable")):
+            response = requests.post(self.url + "/control", headers=self.headers,
+                                     json={"action": "new_session", "spent": 125}, timeout=3)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(self.service.state()["spent"], 125)

@@ -1,4 +1,8 @@
 import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+import historical_collector
 
 from historical_collector import (
     _aggregate_xrp_window,
@@ -104,6 +108,54 @@ class HistoricalFeatureTests(unittest.TestCase):
                 _batch_candle_budget(batch),
                 KALSHI_BATCH_CANDLE_BUDGET,
             )
+
+    def test_resolved_market_window_can_span_both_kalshi_tiers(self):
+        now = datetime(2026, 12, 9, tzinfo=timezone.utc)
+        live = {"ticker": "B", "close_time": "2026-12-08T23:45:00Z", "_data_tier": "live"}
+        archive = {"ticker": "A", "close_time": "2026-10-20T23:45:00Z", "_data_tier": "historical"}
+        with (
+            patch("historical_collector.datetime") as clock,
+            patch("historical_collector._get_markets", side_effect=[[live], [archive]]) as fetch,
+            patch("historical_collector._get_json", return_value={"market_settled_ts": "2026-11-01T00:00:00Z"}),
+        ):
+            clock.now.return_value = now
+            clock.fromisoformat.side_effect = datetime.fromisoformat
+            self.assertEqual(historical_collector.get_historical_markets(), [archive, live])
+        self.assertEqual([call.args[3] for call in fetch.call_args_list], ["live", "historical"])
+
+    def test_collector_keeps_every_pre_close_minute_and_never_reads_future_quotes(self):
+        opened = 1800000000
+        closed = opened + 900
+        markets = [{
+            "ticker": "A", "_data_tier": "live", "open_time": opened,
+            "close_time": closed, "result": "yes", "settlement_ts": closed + 5,
+        }]
+        candles = {
+            opened + elapsed: {
+                "xrp_open": 1.0,
+                "xrp_high": 3.0 if elapsed == 900 else 1.1,
+                "xrp_low": .9,
+                "xrp_close": 1.05,
+                "xrp_volume": 100,
+            }
+            for elapsed in range(60, 901, 60)
+        }
+        quotes = {"A": [
+            {"end_period_ts": opened + 120, "yes_bid": {"close_dollars": ".48"}},
+            {"end_period_ts": closed, "yes_bid": {"close_dollars": ".99"}},
+        ]}
+        with (
+            patch("historical_collector.get_historical_markets", return_value=markets),
+            patch("historical_collector.get_binance_candles", return_value=candles),
+            patch("historical_collector._batch_live_kalshi_candles", return_value=quotes),
+        ):
+            rows = historical_collector.collect_historical_data()
+        self.assertEqual([r["feature_timestamp"] - opened for r in rows], list(range(60, 900, 60)))
+        self.assertIsNone(rows[0]["yes_bid"])
+        self.assertEqual(rows[1]["yes_bid"], .48)
+        self.assertEqual(rows[-1]["yes_bid"], .48)
+        self.assertEqual(rows[-1]["xrp_high"], 1.1)
+        self.assertTrue(all(r["binance_last_candle_timestamp"] == r["feature_timestamp"] for r in rows))
 
 
 if __name__ == "__main__":

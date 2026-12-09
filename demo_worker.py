@@ -29,8 +29,10 @@ def run_paper(service, history_provider):
                     apply_settlement(e,r.json()["market"])
                 run_cycle(e,model,snapshot,service.budget,service.limit)
                 save(e,service.path)
+                service.snapshot = snapshot
         except Exception:
             logging.exception("Paper cycle failed; disabling new entries")
             with service.lock:
                 service.engine.active=False
+                service.snapshot = None
         time.sleep(2)
