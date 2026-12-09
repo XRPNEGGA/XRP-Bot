@@ -393,6 +393,8 @@ def _aggregate_xrp_window(
         "xrp_volume": sum(row["xrp_volume"] for row in values),
         "binance_candle_count": len(window_timestamps),
         "binance_expected_candle_count": expected_candles,
+        "binance_first_candle_timestamp": window_timestamps[0],
+        "binance_last_candle_timestamp": window_timestamps[-1],
         "binance_coverage": round(min(coverage, 1.0), 4)
     }
 
