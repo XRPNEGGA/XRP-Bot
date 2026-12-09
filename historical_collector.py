@@ -247,7 +247,7 @@ def save_historical_data_to_github(new_rows):
                 key=lambda row: (row["market_ticker"], int(row["timestamp"]))
             )
             output = io.StringIO()
-            writer = csv.DictWriter(output, fieldnames=ARCHIVE_COLUMNS, lineterminator="\\n")
+            writer = csv.DictWriter(output, fieldnames=ARCHIVE_COLUMNS, lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
             csv_text = output.getvalue()
@@ -260,7 +260,7 @@ def save_historical_data_to_github(new_rows):
 
             if content_sha and existing_rows:
                 old_output = io.StringIO()
-                old_writer = csv.DictWriter(old_output, fieldnames=ARCHIVE_COLUMNS, lineterminator="\\n")
+                old_writer = csv.DictWriter(old_output, fieldnames=ARCHIVE_COLUMNS, lineterminator="\n")
                 old_writer.writeheader()
                 old_writer.writerows(sorted(
                     (
