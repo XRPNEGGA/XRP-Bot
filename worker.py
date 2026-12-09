@@ -1,4 +1,3 @@
-
 import json
 import logging
 import threading
@@ -6,11 +5,7 @@ import time
 from datetime import datetime, timezone
 
 from market_analysis import get_market_snapshot
-from historical_collector import (
-    collect_historical_data,
-    load_historical_data_from_github,
-    save_historical_data_to_github
-)
+from historical_collector import collect_historical_data
 
 logging.basicConfig(
     level=logging.INFO,
@@ -19,79 +14,97 @@ logging.basicConfig(
 )
 
 POLL_SECONDS = 30
+HISTORICAL_LOOKBACK_DAYS = 60
+HISTORICAL_INCREMENTAL_DAYS = 1
 HISTORICAL_REFRESH_SECONDS = 6 * 60 * 60
+HISTORICAL_RETRY_SECONDS = 15 * 60
 
 historical_lock = threading.Lock()
 historical_cache = []
 historical_last_collected = None
+historical_loading = False
+
+
+def _merge_and_trim_history(existing, new_rows):
+    cutoff_ts = int(datetime.now(timezone.utc).timestamp()) - (
+        HISTORICAL_LOOKBACK_DAYS * 86400
+    )
+    combined = {}
+    for row in list(existing or []) + list(new_rows or []):
+        ticker = str(row.get("market_ticker") or "")
+        timestamp = int(row.get("timestamp") or 0)
+        if ticker and timestamp >= cutoff_ts:
+            combined[ticker] = row
+    return sorted(
+        combined.values(),
+        key=lambda row: int(row.get("timestamp") or 0)
+    )
 
 
 def historical_research_worker():
-    global historical_cache, historical_last_collected
+    global historical_cache, historical_last_collected, historical_loading
 
-    print("HISTORICAL THREAD ENTERED - CHECK 20261209", flush=True)
-    logging.info("HISTORICAL THREAD ENTERED.")
-
-    archived = load_historical_data_from_github()
-    with historical_lock:
-        historical_cache = archived
-    logging.info("Historical archive restored: %s observations.", len(archived))
+    logging.info(
+        "Historical research starting: rebuilding %s days in memory.",
+        HISTORICAL_LOOKBACK_DAYS
+    )
 
     while True:
         try:
-            logging.info("Starting background historical research.")
-            data = collect_historical_data()
-            archived = save_historical_data_to_github(data)
+            with historical_lock:
+                is_initial_load = not historical_cache
+                historical_loading = is_initial_load
+
+            lookback = (
+                HISTORICAL_LOOKBACK_DAYS
+                if is_initial_load
+                else HISTORICAL_INCREMENTAL_DAYS
+            )
+            data = collect_historical_data(lookback_days=lookback)
 
             with historical_lock:
-                if archived is not None:
-                    historical_cache = archived
-                else:
-                    combined = {
-                        (str(row.get("market_ticker")), str(row.get("timestamp"))): row
-                        for row in historical_cache
-                    }
-                    for row in data:
-                        combined[(str(row.get("market_ticker")), str(row.get("timestamp")))] = row
-                    historical_cache = list(combined.values())
+                historical_cache = _merge_and_trim_history(
+                    historical_cache, data
+                )
                 historical_last_collected = datetime.now(
                     timezone.utc
                 ).isoformat()
+                historical_loading = False
+                count = len(historical_cache)
 
             logging.info(
-                "Historical research updated: %s observations.",
+                "IN-MEMORY HISTORICAL RESEARCH READY: %s observations "
+                "retained from the last %s days; latest refresh returned %s.",
+                count,
+                HISTORICAL_LOOKBACK_DAYS,
                 len(data)
             )
+            time.sleep(HISTORICAL_REFRESH_SECONDS)
 
         except Exception:
-            logging.exception("Historical research failed. Will retry later.")
-
-        logging.info(
-            "Next historical collection in %s seconds.",
-            HISTORICAL_REFRESH_SECONDS
-        )
-        time.sleep(HISTORICAL_REFRESH_SECONDS)
+            with historical_lock:
+                historical_loading = False
+            logging.exception(
+                "Historical research refresh failed; keeping existing "
+                "in-memory observations and retrying in %s seconds.",
+                HISTORICAL_RETRY_SECONDS
+            )
+            time.sleep(HISTORICAL_RETRY_SECONDS)
 
 
 def run_worker():
-    print("WORKER BUILD MARKER - CHECK 20261209", flush=True)
     logging.info("XRP background research worker starting.")
-    logging.info("SIMULATION MODE - NO ORDERS WILL BE PLACED.")
+    logging.info(
+        "SIMULATION MODE - NO ORDERS WILL BE PLACED. "
+        "Live trading remains disabled."
+    )
 
     research_thread = threading.Thread(
         target=historical_research_worker,
         daemon=True,
         name="historical-research"
     )
-
-    print("ABOUT TO START HISTORICAL THREAD - CHECK 20261209", flush=True)
     research_thread.start()
-
-    print(
-        "HISTORICAL THREAD ALIVE: "
-        + str(research_thread.is_alive()),
-        flush=True
-    )
 
     while True:
         try:
@@ -102,6 +115,7 @@ def run_worker():
             with historical_lock:
                 historical_count = len(historical_cache)
                 historical_date = historical_last_collected
+                loading = historical_loading
 
             report = {
                 "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -111,7 +125,10 @@ def run_worker():
                 "xrp_volatility": binance.get("volatility_1m"),
                 "kalshi_markets_found": len(markets),
                 "historical_observations_cached": historical_count,
+                "historical_window_days": HISTORICAL_LOOKBACK_DAYS,
+                "historical_loading": loading,
                 "historical_last_collected": historical_date,
+                "historical_storage": "in_memory_rebuilt_on_restart",
                 "probability_model_validated": False,
                 "live_trading_enabled": False
             }
