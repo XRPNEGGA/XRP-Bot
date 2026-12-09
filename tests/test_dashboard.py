@@ -17,7 +17,7 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("streamlit:setComponentValue",html)
         self.assertIn("renderPaper(e.data.args.paper)",html)
         self.assertNotIn("PAPER_SERVICE_TOKEN",html)
-        self.assertIn("document.getElementById('activate').disabled=!connected",html)
+        self.assertIn("document.getElementById('activate').disabled=realView||!connected||pending",html)
 
     def test_paper_pnl_renders_signed_values_and_unavailable_open_mark(self):
         html = Path("mobile_frontend/index.html").read_text()
@@ -30,6 +30,7 @@ const set = (name, value) => fields[name] = value;
 const document = { getElementById: () => ({}), querySelectorAll: () => [] };
 let connected, pending, active, values, spent;
 const updateContract = () => {};
+const renderAccountMode = () => {};
 const position = { ticker: 'A', side: 'YES', quantity: 1, cost: 51, entry_fee: 1 };
 renderPaper({ cash: 9949, position, realized_pnl: -25, unrealized_pnl: 50, position_bid: 75 });
 assert.equal(fields.chartPnl, '+$0.25');

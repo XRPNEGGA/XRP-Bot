@@ -25,6 +25,7 @@ class ConnectionTests(unittest.TestCase):
         return env["paper_request"]
     def test_https(self):
         with patch("requests.request") as req:
+            req.return_value.status_code=200
             req.return_value.json.return_value={"cash":10000}
             self.assertEqual(self.bridge("https://example.com")("GET","/state"),{"cash":10000})
             self.assertEqual(req.call_args.kwargs["headers"]["Authorization"],"Bearer "+"x"*32)
@@ -35,3 +36,30 @@ class ConnectionTests(unittest.TestCase):
     def test_network_failure(self):
         with patch("requests.request",side_effect=requests.Timeout):
             self.assertIsNone(self.bridge("https://example.com")("GET","/state"))
+
+    def test_private_balance_requires_verified_matching_owner(self):
+        from types import SimpleNamespace
+
+        tree = ast.parse(Path("app.py").read_text())
+        names = {"owner_account", "private_kalshi_balance"}
+        nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+        streamlit = SimpleNamespace(
+            secrets={"KALSHI_OWNER_EMAIL": "owner@example.com", "auth": {"redirect_uri": "https://example.com"}},
+            user=SimpleNamespace(is_logged_in=True, email="visitor@example.com", email_verified=True),
+        )
+        request = Mock(return_value={"balance_cents": 12345})
+        env = {"st": streamlit, "paper_request": request}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "app.py", "exec"), env)
+        owner = env["owner_account"]
+        balance = env["private_kalshi_balance"]
+        self.assertEqual(owner(), (True, False))
+        self.assertIsNone(balance(owner()[1]))
+        streamlit.user.email = "OWNER@example.com"
+        streamlit.user.email_verified = "true"
+        self.assertIsNone(balance(owner()[1]))
+        request.assert_not_called()
+        streamlit.user.email_verified = True
+        self.assertEqual(balance(owner()[1]), 12345)
+        request.assert_called_once_with("GET", "/kalshi-balance")
+        streamlit.user.is_logged_in = False
+        self.assertIsNone(balance(owner()[1]))

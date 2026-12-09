@@ -22,11 +22,11 @@ class KalshiReadTests(unittest.TestCase):
         ))
 
     @patch("kalshi_read.requests.get")
-    def test_checks_only_fixed_get_and_does_not_return_balance(self, get):
+    def test_checks_only_fixed_get_and_returns_cash_in_cents(self, get):
         response = get.return_value.__enter__.return_value
         response.status_code = 200
         response.json.return_value = {"balance": 12345}
-        self.assertEqual(check_account("fixture", self.path), "connected")
+        self.assertEqual(check_account("fixture", self.path), ("connected", 12345))
         self.assertEqual(get.call_args.args, ("https://external-api.kalshi.com/trade-api/v2/portfolio/balance",))
         self.assertFalse(get.call_args.kwargs["allow_redirects"])
         headers = get.call_args.kwargs["headers"]
@@ -39,16 +39,16 @@ class KalshiReadTests(unittest.TestCase):
 
     @patch("kalshi_read.requests.get")
     def test_missing_or_invalid_credentials_have_no_network_request(self, get):
-        self.assertEqual(check_account(None, None), "not_configured")
-        self.assertEqual(check_account("fixture", None), "incomplete_configuration")
-        self.assertEqual(check_account("fixture", self.path.with_suffix(".missing")), "invalid_key")
+        self.assertEqual(check_account(None, None), ("not_configured", None))
+        self.assertEqual(check_account("fixture", None), ("incomplete_configuration", None))
+        self.assertEqual(check_account("fixture", self.path.with_suffix(".missing")), ("invalid_key", None))
         get.assert_not_called()
 
     @patch("kalshi_read.requests.get")
     def test_reports_denial_and_rejects_redirect(self, get):
         response = get.return_value.__enter__.return_value
         response.status_code = 403
-        self.assertEqual(check_account("fixture", self.path), "access_denied")
+        self.assertEqual(check_account("fixture", self.path), ("access_denied", None))
         response.status_code = 302
-        self.assertEqual(check_account("fixture", self.path), "unavailable")
+        self.assertEqual(check_account("fixture", self.path), ("unavailable", None))
         response.json.assert_not_called()

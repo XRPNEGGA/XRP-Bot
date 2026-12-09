@@ -143,6 +143,39 @@ option. Add the key only to the **Northflank worker's** private secret settings.
    service is enabled. Leave both settings unset to disable it.
 
 The worker signs only a fixed `GET /trade-api/v2/portfolio/balance` check.
-Only its connection status is sent to the dashboard. The endpoint response,
-keys, and signature stay on the worker. Do not put the key in Streamlit, GitHub,
-or a chat. Real Mode stays locked even when authentication succeeds.
+The paper state includes connection status only. A separate authenticated worker
+endpoint returns fresh cash in cents to the Streamlit server. The dashboard
+passes the balance to the browser only for a signed-in, verified owner. Keys
+and signatures stay on the worker. Real Mode stays locked for trades.
+
+#### Show the balance to the owner
+
+1. In Google Cloud Console, configure an OAuth consent screen and create an
+   OAuth client of type **Web application**. If the app is in testing, add your
+   Google account as a test user.
+2. Add your deployed Streamlit URL plus `/oauth2callback` as the OAuth client's
+   authorized redirect URI. Use the same HTTPS URL in Streamlit secrets.
+3. Keep the existing `PAPER_SERVICE_URL` and `PAPER_SERVICE_TOKEN` in Streamlit
+   secrets. Add the owner allowlist and OIDC settings below. Generate a strong
+   random cookie secret. Save these in the app's private secrets settings.
+
+```toml
+KALSHI_OWNER_EMAIL = "you@example.com"
+
+[auth]
+redirect_uri = "https://YOUR-STREAMLIT-HOST/oauth2callback"
+cookie_secret = "REPLACE-WITH-A-RANDOM-SECRET"
+client_id = "YOUR-GOOGLE-OAUTH-CLIENT-ID"
+client_secret = "YOUR-GOOGLE-OAUTH-CLIENT-SECRET"
+server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+```
+
+4. Deploy the dashboard and the worker from the same reviewed revision. On the
+   dashboard choose **Sign in to see your Kalshi balance**, then **Modes →
+   View real balance**. The cash card switches to live Kalshi cash. Choose
+   **View demo** to see virtual cash and return to paper controls.
+
+Only the Google account with a verified email matching `KALSHI_OWNER_EMAIL`
+can see the live balance. It is unavailable if the worker check fails or
+expires. Viewing the real balance does not submit any order, stop an already
+running paper session, or enable real-money execution.

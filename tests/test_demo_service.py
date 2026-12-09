@@ -122,3 +122,20 @@ class ServiceTests(unittest.TestCase):
                                      json={"action": "new_session", "spent": 125}, timeout=3)
         self.assertEqual(response.status_code, 503)
         self.assertEqual(self.service.state()["spent"], 125)
+
+    def test_live_balance_requires_token_and_is_absent_from_paper_state(self):
+        self.service.kalshi_account_status = "connected"
+        self.service.kalshi_balance_cents = 12345
+        with patch("demo_service.time.monotonic", return_value=100):
+            self.service.kalshi_balance_at = 99
+            balance_path = self.url + "/kalshi-balance"
+            self.assertEqual(requests.get(balance_path, timeout=3).status_code, 401)
+            state = requests.get(self.url + "/state", headers=self.headers, timeout=3).json()
+            self.assertEqual(state["cash"], 10000)
+            self.assertNotIn("balance_cents", state)
+            self.assertEqual(requests.get(balance_path, headers=self.headers, timeout=3).json(),
+                             {"balance_cents": 12345})
+            self.assertEqual(requests.post(balance_path, headers=self.headers, json={}, timeout=3).status_code, 404)
+            self.service.kalshi_balance_at = 24
+            self.assertEqual(requests.get(balance_path, headers=self.headers, timeout=3).json(),
+                             {"balance_cents": None})

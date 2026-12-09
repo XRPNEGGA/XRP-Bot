@@ -20,6 +20,8 @@ class PaperService:
         self.limit=500
         self.snapshot = None
         self.kalshi_account_status = "not_configured"
+        self.kalshi_balance_cents = None
+        self.kalshi_balance_at = None
 
     def state(self):
         with self.lock:
@@ -48,6 +50,12 @@ class PaperService:
                         cash=e.ledger.cash,spent=e.ledger.spent,active=e.active,
                         position=e.position,history=list(e.history),budget=self.budget,
                         limit=self.limit,real_mode_locked=True,kalshi_account_status=self.kalshi_account_status)
+
+    def account_balance(self):
+        with self.lock:
+            fresh = self.kalshi_balance_at is not None and 0 <= time.monotonic() - self.kalshi_balance_at <= 75
+            balance = self.kalshi_balance_cents if fresh and self.kalshi_account_status == "connected" else None
+            return {"balance_cents": balance}
 
     def control(self,body):
         with self.lock:
@@ -94,6 +102,8 @@ class PaperService:
             def do_GET(self):
                 if not self.authorized():
                     return self.respond(401,{"error":"Unauthorized"})
+                if self.path=="/kalshi-balance":
+                    return self.respond(200,service.account_balance())
                 if self.path!="/state":
                     return self.respond(404,{"error":"Not found"})
                 return self.respond(200,service.state())

@@ -37,17 +37,48 @@ def paper_request(method, path, body=None):
         token=st.secrets["PAPER_SERVICE_TOKEN"]
         if not url.startswith("https://"):
             return None
-        response=requests.request(method,url+path,headers={"Authorization":"Bearer "+token},json=body,timeout=5)
+        response=requests.request(method,url+path,headers={"Authorization":"Bearer "+token},json=body,timeout=5,allow_redirects=False)
         response.raise_for_status()
-        return response.json()
+        return response.json() if response.status_code == 200 else None
     except (requests.RequestException, KeyError, ValueError, FileNotFoundError):
         return None
 
+def owner_account():
+    try:
+        email = st.secrets.get("KALSHI_OWNER_EMAIL")
+        if not isinstance(email, str) or not email.strip() or not st.secrets.get("auth"):
+            return False, False
+    except FileNotFoundError:
+        return False, False
+
+    user = st.user
+    signed_in = getattr(user, "is_logged_in", False)
+    address = getattr(user, "email", "")
+    verified = getattr(user, "email_verified", False) is True
+    return True, signed_in and verified and isinstance(address, str) and address.casefold() == email.strip().casefold()
+
+
+def private_kalshi_balance(is_owner):
+    if not is_owner:
+        return None
+    response = paper_request("GET", "/kalshi-balance")
+    balance = response.get("balance_cents") if isinstance(response, dict) else None
+    return balance if type(balance) is int else None
+
+
 @st.fragment(run_every=5)
 def dashboard():
+    owner_configured, is_owner = owner_account()
+    if owner_configured:
+        if getattr(st.user, "is_logged_in", False):
+            if st.button("Sign out of account view"):
+                st.logout()
+        elif st.button("Sign in to see your Kalshi balance"):
+            st.login()
     state=paper_request("GET","/state")
     event=mobile(
         snapshot=market_snapshot(), paper=state,
+        can_view_kalshi_balance=is_owner, kalshi_balance_cents=private_kalshi_balance(is_owner),
         control_error=st.session_state.pop("paper_control_error", False),
         key="xrp_mobile_dashboard", default=None,
     )
