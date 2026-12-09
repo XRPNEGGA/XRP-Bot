@@ -1,9 +1,11 @@
 
 import streamlit as st
+import requests
 import plotly.graph_objects as go
-from market_data import get_chart_data, get_binance_data
+from datetime import datetime, timezone
 
-PURPLE = "#8B5CF6"
+BASE_URL = "https://external-api.kalshi.com/trade-api/v2"
+SERIES = "KXXRP15M"
 
 st.markdown("""
 <style>
@@ -14,146 +16,206 @@ st.markdown("""
 .block-container {
     max-width: 1050px;
     padding-top: 0.8rem;
-    padding-bottom: 1rem;
 }
-header {
-    background: transparent !important;
-}
-h1 {
-    font-size: 1.55rem !important;
-    margin-bottom: 0 !important;
-}
-h2 {
-    font-size: 1.05rem !important;
-}
-h3 {
-    font-size: 0.9rem !important;
-}
-p, label, .stCaption {
-    font-size: 0.78rem !important;
+h1, h2, h3, p, label {
+    color: #00BFFF;
 }
 div[data-testid="stMetric"] {
     background: #090914;
     border: 1px solid #29213D;
-    border-radius: 8px;
-    padding: 7px 10px;
-}
-div[data-testid="stMetricLabel"] {
-    font-size: 0.68rem !important;
+    border-radius: 9px;
+    padding: 9px;
 }
 div[data-testid="stMetricValue"] {
-    font-size: 1.05rem !important;
-}
-div[data-testid="stRadio"] label {
-    font-size: 0.72rem !important;
-}
-hr {
-    margin: 0.45rem 0 !important;
+    font-size: 1.15rem;
 }
 </style>
 """, unsafe_allow_html=True)
 
 st.title("XRP LIVE TRADING")
-st.caption("BINANCE XRPUSDT • LIVE MARKET MONITOR")
+st.caption("KALSHI CONTRACT PRICE MONITOR")
+st.divider()
 
 
-@st.fragment(run_every=5)
-def live_terminal():
+@st.cache_data(ttl=15)
+def get_markets():
+    response = requests.get(
+        f"{BASE_URL}/markets",
+        params={
+            "series_ticker": SERIES,
+            "status": "open",
+            "limit": 100
+        },
+        timeout=10
+    )
+    response.raise_for_status()
+    return response.json().get("markets", [])
+
+
+def get_market(ticker):
+    response = requests.get(
+        f"{BASE_URL}/markets/{ticker}",
+        timeout=10
+    )
+    response.raise_for_status()
+    return response.json()["market"]
+
+
+def number(value):
     try:
-        market = get_binance_data()
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
-        price_col, change_col, volume_col = st.columns(3)
 
-        price_col.metric(
-            "XRP PRICE",
-            f"${market['price']:.5f}"
-        )
-        change_col.metric(
-            "24H CHANGE",
-            f"{market['change_24h']:+.2f}%"
-        )
-        volume_col.metric(
-            "1M CHANGE",
-            f"{market['change_1m']:+.3f}%"
-        )
+def get_side_prices(market, side):
+    if side == "YES":
+        bid = number(market.get("yes_bid_dollars"))
+        ask = number(market.get("yes_ask_dollars"))
+        last = number(market.get("last_price_dollars"))
+    else:
+        bid = number(market.get("no_bid_dollars"))
+        ask = number(market.get("no_ask_dollars"))
+        yes_last = number(market.get("last_price_dollars"))
+        last = 1 - yes_last if yes_last is not None else None
 
-        timeframe = st.radio(
-            "TIMEFRAME",
-            [
-                "1 Month", "1 Week", "1 Day",
-                "4 Hours", "1 Hour", "15 Minutes",
-                "5 Minutes", "1 Minute", "Live"
-            ],
-            index=8,
-            horizontal=True,
-            key="live_chart_timeframe"
-        )
+    if bid is not None and ask is not None:
+        midpoint = (bid + ask) / 2
+    else:
+        midpoint = last
 
-        history = get_chart_data(timeframe)
+    return bid, ask, midpoint
 
-        if not history:
-            st.warning("Waiting for chart data.")
+
+if "kalshi_history" not in st.session_state:
+    st.session_state.kalshi_history = []
+
+if "kalshi_chart_key" not in st.session_state:
+    st.session_state.kalshi_chart_key = None
+
+
+@st.fragment(run_every=3)
+def live_kalshi_chart():
+    try:
+        markets = get_markets()
+
+        if not markets:
+            st.warning("No open XRP contracts found.")
             return
 
-        prices = [point["price"] for point in history]
-        times = [point["time"] for point in history]
+        market_options = {
+            item["ticker"]: item
+            for item in markets
+        }
+
+        ticker = st.selectbox(
+            "SELECT XRP 15-MINUTE CONTRACT",
+            list(market_options.keys()),
+            key="kalshi_selected_market"
+        )
+
+        side = st.radio(
+            "CONTRACT SIDE",
+            ["YES", "NO"],
+            horizontal=True,
+            key="kalshi_selected_side"
+        )
+
+        chart_key = f"{ticker}_{side}"
+
+        if st.session_state.kalshi_chart_key != chart_key:
+            st.session_state.kalshi_history = []
+            st.session_state.kalshi_chart_key = chart_key
+
+        market = get_market(ticker)
+
+        bid, ask, midpoint = get_side_prices(
+            market,
+            side
+        )
+
+        if midpoint is None:
+            st.warning("Waiting for available contract prices.")
+            return
+
+        current_cents = midpoint * 100
+
+        history = st.session_state.kalshi_history
+
+        history.append({
+            "time": datetime.now(timezone.utc),
+            "price": current_cents
+        })
+
+        st.session_state.kalshi_history = history[-300:]
+
+        a, b, c = st.columns(3)
+
+        a.metric(
+            f"{side} PRICE",
+            f"{current_cents:.1f}¢"
+        )
+
+        b.metric(
+            "BEST BID",
+            f"{bid * 100:.1f}¢" if bid is not None else "N/A"
+        )
+
+        c.metric(
+            "BEST ASK",
+            f"{ask * 100:.1f}¢" if ask is not None else "N/A"
+        )
+
+        st.subheader(
+            f"{side} CONTRACT PRICE"
+        )
+
+        chart_data = st.session_state.kalshi_history
 
         fig = go.Figure()
 
         fig.add_trace(go.Scatter(
-            x=times,
-            y=prices,
+            x=[point["time"] for point in chart_data],
+            y=[point["price"] for point in chart_data],
             mode="lines",
+            name=f"{side} price",
             line=dict(
-                color="rgba(139,92,246,0.13)",
-                width=7
-            ),
-            hoverinfo="skip",
-            showlegend=False
-        ))
-
-        fig.add_trace(go.Scatter(
-            x=times,
-            y=prices,
-            mode="lines",
-            name="XRP",
-            line=dict(
-                color=PURPLE,
-                width=2
+                color="#9B6DFF",
+                width=3
             ),
             fill="tozeroy",
-            fillcolor="rgba(139,92,246,0.055)"
+            fillcolor="rgba(139,92,246,0.10)"
         ))
 
         fig.update_layout(
-            height=390,
-            autosize=True,
+            height=500,
             paper_bgcolor="#030308",
             plot_bgcolor="#030308",
             font=dict(
-                color="#B9A1F5",
-                size=10
+                color="#D8CCFF",
+                size=12
             ),
             margin=dict(
-                l=8,
-                r=8,
-                t=12,
-                b=8
+                l=15,
+                r=20,
+                t=15,
+                b=35
             ),
             hovermode="x unified",
             showlegend=False,
             xaxis=dict(
+                title="TIME",
                 showgrid=False,
-                title=None,
-                tickfont=dict(size=9)
+                tickfont=dict(size=11)
             ),
             yaxis=dict(
+                title="CONTRACT PRICE (CENTS)",
+                range=[0, 100],
+                dtick=10,
+                ticksuffix="¢",
                 showgrid=True,
-                gridcolor="#211B35",
-                title=None,
-                tickprefix="$",
-                tickfont=dict(size=9),
-                side="right"
+                gridcolor="#29213D",
+                tickfont=dict(size=12)
             )
         )
 
@@ -163,36 +225,28 @@ def live_terminal():
             config={
                 "displayModeBar": False,
                 "scrollZoom": False
-            },
-            key="xrp_live_price_chart"
+            }
         )
 
         st.caption(
-            f"BINANCE XRPUSDT • {timeframe.upper()} • "
-            "Refreshes every 5 seconds"
+            f"MARKET: {ticker} • SIDE: {side} • "
+            "Refreshes every 3 seconds"
         )
 
         st.divider()
 
-        st.subheader("LIVE PROFIT / LOSS")
+        st.subheader("POSITION TRACKING")
 
-        st.metric(
-            "OPEN POSITION P&L",
-            "NOT CONNECTED"
+        st.info(
+            "NO VERIFIED POSITION LINKED. "
+            "This chart currently follows the selected public "
+            "contract, not an executed bot trade."
         )
 
-        st.caption(
-            "Waiting for verified Kalshi order fills "
-            "and position tracking."
-        )
-
-        st.divider()
-
-        st.subheader("TRADE ACTIVITY")
-        st.info("No verified live trading activity yet.")
+        st.metric("OPEN POSITION P&L", "NOT CONNECTED")
 
     except Exception as error:
-        st.error(f"Market data error: {error}")
+        st.error(f"Kalshi market error: {error}")
 
 
-live_terminal()
+live_kalshi_chart()
