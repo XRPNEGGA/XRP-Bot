@@ -363,7 +363,8 @@ def run_chronological_backtest(rows):
     test_model = results["test"]["logistic_model"]
     test_market = results["test"]["kalshi_midpoint_baseline"]
     model_beats_market_brier = (
-        test_model.get("brier_score") is not None
+        temporal_audit["status"] == "passed"
+        and test_model.get("brier_score") is not None
         and test_market.get("brier_score") is not None
         and test_model["brier_score"] < test_market["brier_score"]
     )
@@ -372,6 +373,7 @@ def run_chronological_backtest(rows):
         "status": "completed",
         "usable_rows": count,
         "temporal_integrity": temporal_audit,
+        "results_research_usable": temporal_audit["status"] == "passed",
         "feature_names": list(FEATURE_NAMES),
         "split": {
             "method": "chronological",
