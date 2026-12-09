@@ -1,14 +1,16 @@
 
-import csv
-import io
+import logging
 import requests
+from datetime import datetime, timezone, timedelta
 
-from datetime import datetime, timezone
+KALSHI_BASE = "https://external-api.kalshi.com/trade-api/v2"
+BINANCE_BASE = "https://data-api.binance.vision/api/v3"
 
+SERIES_TICKER = "KXXRP15M"
+MAX_MARKETS = 30
+TIMEOUT = 20
 
-KALSHI_URL = "https://external-api.kalshi.com/trade-api/v2"
-BINANCE_URL = "https://data-api.binance.vision/api/v3"
-SERIES = "KXXRP15M"
+session = requests.Session()
 
 
 def to_timestamp(value):
@@ -16,214 +18,168 @@ def to_timestamp(value):
         return None
 
     try:
-        parsed = datetime.fromisoformat(
+        return int(datetime.fromisoformat(
             value.replace("Z", "+00:00")
-        )
-        return int(parsed.timestamp())
-    except (ValueError, TypeError):
+        ).timestamp())
+    except (ValueError, TypeError, AttributeError):
         return None
 
 
-def fetch_json(url, params=None):
-    response = requests.get(
-        url,
-        params=params,
-        timeout=20
+def get_historical_markets():
+    response = session.get(
+        f"{KALSHI_BASE}/historical/markets",
+        params={
+            "series_ticker": SERIES_TICKER,
+            "limit": MAX_MARKETS,
+            "mve_filter": "exclude"
+        },
+        timeout=TIMEOUT
     )
+
     response.raise_for_status()
-    return response.json()
-
-
-def get_settled_markets(max_markets=30):
-    url = f"{KALSHI_URL}/historical/markets"
-
-    data = fetch_json(
-        url,
-        {
-            "series_ticker": SERIES,
-            "limit": 1000
-        }
-    )
-
-    markets = data.get("markets", [])
-
-    settled = [
-        market for market in markets
-        if market.get("result") in ("yes", "no")
-        and market.get("open_time")
-        and market.get("close_time")
-    ]
-
-    settled.sort(
-        key=lambda market: market.get(
-            "settlement_ts",
-            market.get("close_time", "")
-        ),
-        reverse=True
-    )
-
-    return settled[:max_markets]
+    return response.json().get("markets", [])
 
 
 def get_kalshi_candles(ticker, start_ts, end_ts):
-    data = fetch_json(
-        f"{KALSHI_URL}/historical/markets/{ticker}/candlesticks",
-        {
+    response = session.get(
+        f"{KALSHI_BASE}/historical/markets/{ticker}/candlesticks",
+        params={
             "start_ts": start_ts,
             "end_ts": end_ts,
             "period_interval": 1
-        }
+        },
+        timeout=TIMEOUT
     )
 
-    return data.get("candlesticks", [])
+    response.raise_for_status()
+    return response.json().get("candlesticks", [])
 
 
 def get_binance_candles(start_ts, end_ts):
-    data = fetch_json(
-        f"{BINANCE_URL}/klines",
-        {
+    response = session.get(
+        f"{BINANCE_BASE}/klines",
+        params={
             "symbol": "XRPUSDT",
             "interval": "1m",
             "startTime": start_ts * 1000,
             "endTime": end_ts * 1000,
             "limit": 1000
-        }
+        },
+        timeout=TIMEOUT
     )
 
-    candles = {}
+    response.raise_for_status()
 
-    for candle in data:
-        close_timestamp = int(candle[6] / 1000)
+    rows = {}
 
-        candles[close_timestamp] = {
-            "xrp_open": candle[1],
-            "xrp_high": candle[2],
-            "xrp_low": candle[3],
-            "xrp_close": candle[4],
-            "xrp_volume": candle[5],
-            "xrp_quote_volume": candle[7]
+    for candle in response.json():
+        timestamp = int(candle[0] / 1000) + 60
+
+        rows[timestamp] = {
+            "xrp_open": float(candle[1]),
+            "xrp_high": float(candle[2]),
+            "xrp_low": float(candle[3]),
+            "xrp_close": float(candle[4]),
+            "xrp_volume": float(candle[5])
         }
 
-    return candles
+    return rows
 
 
-def collect_historical_dataset(max_markets=30):
-    markets = get_settled_markets(max_markets)
+def collect_historical_data():
+    logging.info("Starting historical XRP data collection.")
 
-    rows = []
-    errors = []
+    markets = get_historical_markets()
+    dataset = []
 
     for market in markets:
-        ticker = market["ticker"]
-
-        start_ts = to_timestamp(
-            market.get("open_time")
-        )
-
-        end_ts = to_timestamp(
-            market.get("close_time")
-        )
-
-        if not start_ts or not end_ts:
-            errors.append(f"{ticker}: missing market timestamps")
-            continue
-
         try:
-            kalshi = get_kalshi_candles(
-                ticker,
-                start_ts,
-                end_ts
+            ticker = market.get("ticker")
+            if not ticker:
+                continue
+
+            close_ts = to_timestamp(market.get("close_time"))
+            open_ts = to_timestamp(market.get("open_time"))
+
+            if not close_ts:
+                continue
+
+            if not open_ts:
+                open_ts = close_ts - 15 * 60
+
+            if close_ts <= open_ts:
+                continue
+
+            result = market.get("result")
+
+            if result not in ("yes", "no"):
+                continue
+
+            kalshi_candles = get_kalshi_candles(
+                ticker, open_ts, close_ts
             )
 
-            binance = get_binance_candles(
-                start_ts,
-                end_ts
+            binance_candles = get_binance_candles(
+                open_ts, close_ts
             )
 
-            for candle in kalshi:
+            for candle in kalshi_candles:
                 timestamp = candle.get("end_period_ts")
 
-                if timestamp is None:
+                if timestamp not in binance_candles:
                     continue
 
-                yes_bid = candle.get("yes_bid") or {}
-                yes_ask = candle.get("yes_ask") or {}
                 price = candle.get("price") or {}
+                bid = candle.get("yes_bid") or {}
+                ask = candle.get("yes_ask") or {}
 
-                xrp = binance.get(timestamp, {})
+                xrp = binance_candles[timestamp]
 
-                rows.append({
-                    "ticker": ticker,
+                dataset.append({
+                    "market_ticker": ticker,
                     "timestamp": timestamp,
-
-                    "market_open": market.get("open_time"),
-                    "market_close": market.get("close_time"),
-
-                    "result": market.get("result"),
-                    "strike_type": market.get("strike_type"),
-                    "floor_strike": market.get("floor_strike"),
-                    "cap_strike": market.get("cap_strike"),
-
-                    "expiration_value": market.get(
-                        "expiration_value"
+                    **xrp,
+                    "yes_bid": float(
+                        bid.get("close") or 0
                     ),
-
-                    "settlement_value": market.get(
-                        "settlement_value_dollars"
+                    "yes_ask": float(
+                        ask.get("close") or 0
                     ),
-
-                    "yes_bid_open": yes_bid.get("open"),
-                    "yes_bid_close": yes_bid.get("close"),
-
-                    "yes_ask_open": yes_ask.get("open"),
-                    "yes_ask_close": yes_ask.get("close"),
-
-                    "yes_price_open": price.get("open"),
-                    "yes_price_close": price.get("close"),
-                    "yes_price_mean": price.get("mean"),
-
-                    "kalshi_volume": candle.get("volume"),
-                    "kalshi_open_interest": candle.get(
-                        "open_interest"
+                    "kalshi_price": (
+                        float(price["close"])
+                        if price.get("close") is not None
+                        else None
                     ),
-
-                    "xrp_open": xrp.get("xrp_open"),
-                    "xrp_high": xrp.get("xrp_high"),
-                    "xrp_low": xrp.get("xrp_low"),
-                    "xrp_close": xrp.get("xrp_close"),
-                    "xrp_volume": xrp.get("xrp_volume"),
-                    "xrp_quote_volume": xrp.get(
-                        "xrp_quote_volume"
-                    )
+                    "kalshi_volume": float(
+                        candle.get("volume") or 0
+                    ),
+                    "outcome": result
                 })
 
-        except requests.RequestException as error:
-            errors.append(f"{ticker}: {error}")
+            logging.info(
+                "Collected market %s: %s matched observations.",
+                ticker,
+                len([
+                    row for row in dataset
+                    if row["market_ticker"] == ticker
+                ])
+            )
 
-    return {
-        "collected_at": datetime.now(
-            timezone.utc
-        ).isoformat(),
+        except Exception:
+            logging.exception(
+                "Failed collecting market %s",
+                market.get("ticker", "unknown")
+            )
 
-        "markets_found": len(markets),
-        "rows_collected": len(rows),
-        "errors": errors,
-        "rows": rows
-    }
-
-
-def dataset_to_csv(rows):
-    if not rows:
-        return ""
-
-    output = io.StringIO()
-
-    writer = csv.DictWriter(
-        output,
-        fieldnames=list(rows[0].keys())
+    logging.info(
+        "Historical collection finished: %s observations from %s markets.",
+        len(dataset),
+        len(markets)
     )
 
-    writer.writeheader()
-    writer.writerows(rows)
+    return dataset
 
-    return output.getvalue()
+
+if __name__ == "__main__":
+    data = collect_historical_data()
+    print(f"Collected {len(data)} historical observations.")
