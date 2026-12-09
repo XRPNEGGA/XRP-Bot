@@ -21,20 +21,34 @@ Each resolved contract produces a row with an outcome label and pre-expiry featu
 - Rows with insufficient Binance minute-candle coverage are excluded.
 - Rows record feature timestamps, candle coverage, candle age, contract strike metadata, and the resolved outcome.
 
-The Binance XRPUSDT feed is a **proxy**, not the CF Benchmarks XRPUSD RTI settlement source used by Kalshi. Before training or evaluating a probability model, compare the proxy observations with the actual settlement reference and verify the market rules and timestamps.
+## Chronological research backtest
+
+After each successful historical refresh, `worker.py` runs `backtest.py` against the in-memory observations and logs `HISTORICAL BACKTEST REPORT`.
+
+- Rows are sorted by feature timestamp and split chronologically: oldest 70% for fitting, next 15% for validation reporting, newest 15% as the untouched test period.
+- A small, standard-library logistic regression uses pre-expiry XRP movement/range/volume and the available Kalshi YES quote features.
+- The report compares model probabilities with a Kalshi YES midpoint baseline using Brier score, log loss, accuracy, ROC AUC, and a 10-bin calibration error.
+- Missing feature values are imputed and scaled using training-period statistics only.
+- The test period is not used for feature selection, tuning, or threshold selection.
+- This is a probability-scoring experiment only: no trade simulation, order submission, or profit claim is made.
+
+A lower Brier score or log loss is better. Accuracy alone is not enough to establish a useful probability model. Compare the model with the market midpoint on the same test rows and inspect calibration before drawing conclusions.
+
+The Binance XRPUSDT feed is a **proxy**, not the CF Benchmarks XRPUSD RTI settlement source used by Kalshi. Kalshi's XRP 15-minute rules compare the CF Benchmarks index averages at the start and end of the contract; Binance spot candles do not reproduce that exact reference. Therefore the backtest is provisional research, not proof of a tradable edge. A separate aligned CF Benchmarks reference dataset and fee/slippage analysis are still required.
 
 ## Safety status
 
-The worker reports:
+The worker and backtest report continue to set:
 
 - `probability_model_validated: false`
 - `live_trading_enabled: false`
+- `trade_simulation_enabled: false`
 
-These flags must remain false until a separate, leakage-free backtest, out-of-sample validation, fee/slippage analysis, and execution/risk-control verification are complete. Dashboard trade-size inputs are not connected to order execution.
+These flags must remain false until the settlement-reference mismatch is addressed, out-of-sample results are independently reviewed, fee/slippage analysis is complete, and execution/risk controls are separately verified. Dashboard trade-size inputs are not connected to order execution.
 
 ## Run tests
 
-The historical feature-boundary tests use Python's standard library:
+The historical feature-boundary and backtest tests use Python's standard library:
 
 ```bash
 python -m unittest discover -s tests -v
