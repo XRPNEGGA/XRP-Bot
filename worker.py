@@ -159,6 +159,12 @@ def historical_research_worker():
                     partition = backtest_report.get("results", {}).get(
                         partition_name, {}
                     )
+                    for model_name, metrics in partition.get("matched_model_comparison", {}).items():
+                        logging.info(
+                            "MODEL COMPARISON %s %s: %s",
+                            partition_name.upper(), model_name.upper(),
+                            json.dumps(metrics, separators=(",", ":"), allow_nan=False)
+                        )
                     logging.info(
                         "HISTORICAL BACKTEST %s: %s",
                         partition_name.upper(),
