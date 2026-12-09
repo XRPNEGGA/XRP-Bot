@@ -31,9 +31,27 @@ def market_snapshot():
             continue
     return {"markets": [], "fetched_at": int(time.time()*1000)}
 
+def paper_request(method, path, body=None):
+    try:
+        url=st.secrets["PAPER_SERVICE_URL"].rstrip("/")
+        token=st.secrets["PAPER_SERVICE_TOKEN"]
+        if not url.startswith("https://"):
+            return None
+        response=requests.request(method,url+path,headers={"Authorization":"Bearer "+token},json=body,timeout=5)
+        response.raise_for_status()
+        return response.json()
+    except (requests.RequestException, KeyError, ValueError, FileNotFoundError):
+        return None
+
 @st.fragment(run_every=5)
 def dashboard():
-    mobile(snapshot=market_snapshot(), key="xrp_mobile_dashboard", default=None)
+    state=paper_request("GET","/state")
+    event=mobile(snapshot=market_snapshot(), paper=state, key="xrp_mobile_dashboard", default=None)
+    if isinstance(event,dict) and isinstance(event.get("id"),str) and event["id"]!=st.session_state.get("last_paper_event"):
+        st.session_state["last_paper_event"]=event["id"]
+        if state is not None:
+            paper_request("POST","/control",{k:event.get(k) for k in ("active","budget","limit")})
+        st.rerun(scope="fragment")
 
 dashboard()
 
