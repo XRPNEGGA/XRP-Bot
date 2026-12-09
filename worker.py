@@ -1,3 +1,4 @@
+import os
 import json
 import logging
 import threading
@@ -201,6 +202,18 @@ def run_worker():
         name="historical-research"
     )
     research_thread.start()
+
+    if os.environ.get('PAPER_SERVICE_TOKEN'):
+        from demo_service import PaperService
+        from demo_worker import run_paper
+        service = PaperService(os.environ['PAPER_STATE_PATH'], os.environ['PAPER_SERVICE_TOKEN'])
+        def history_provider():
+            with historical_lock:
+                return list(historical_cache)
+        server = service.server(int(os.environ.get('PAPER_PORT', '8080')))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=run_paper, args=(service, history_provider), daemon=True).start()
+        logging.info('Paper service started; new entries disabled until activation.')
 
     while True:
         try:
