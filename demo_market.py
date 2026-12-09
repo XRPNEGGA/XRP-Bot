@@ -1,0 +1,50 @@
+"""Read-only market adapter. Probability must come from an independent model."""
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+import math
+
+def timestamp(value):
+    return datetime.fromisoformat(value.replace("Z","+00:00")).timestamp()
+
+def cents(value):
+    try:
+        n = Decimal(str(value))*100
+        if n.is_finite() and 0 <= n <= 100 and n == n.to_integral_value():
+            return int(n)
+    except (InvalidOperation, ValueError, TypeError):
+        pass
+    return None
+
+def apply_snapshot(engine, snapshot, probabilities, now, budget, limit):
+    try:
+        age = now-timestamp(snapshot["timestamp"])
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return "invalid_snapshot"
+    if not math.isfinite(age) or not 0 <= age <= 10:
+        return "stale_snapshot"
+    for market in snapshot.get("kalshi_markets", []):
+        ticker = market.get("ticker")
+        if engine.position and ticker != engine.position["ticker"]:
+            continue
+        if not ticker:
+            continue
+        try:
+            remaining = timestamp(market["close_time"])-now
+            if timestamp(market["open_time"]) > now or remaining <= 0:
+                continue
+        except (KeyError, ValueError, TypeError, AttributeError):
+            continue
+        p = probabilities.get(ticker)
+        if not engine.position and (not isinstance(p,(int,float)) or not math.isfinite(p) or not 0 <= p <= 1):
+            continue
+        quotes = {side: tuple(cents(market.get(side.lower()+"_"+field)) for field in ("bid","ask")) for side in ("YES","NO")}
+        engine.step(ticker,p,quotes,budget,limit,age,remaining)
+        return "processed"
+    return "no_eligible_market"
+
+def apply_settlement(engine, market):
+    if market.get("status") not in ("settled","finalized"):
+        return
+    result = market.get("result")
+    if result in ("yes","no"):
+        engine.settle(market.get("ticker"),result.upper())
