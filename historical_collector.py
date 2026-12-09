@@ -143,6 +143,169 @@ def get_binance_candles(start_ts, end_ts):
     return rows
 
 
+
+GITHUB_REPO = "XRPNEGGA/XRP-Bot"
+GITHUB_BRANCH = "main"
+GITHUB_ARCHIVE_PATH = "data/xrp_historical.csv"
+GITHUB_API = "https://api.github.com"
+ARCHIVE_COLUMNS = [
+    "market_ticker", "timestamp", "xrp_open", "xrp_high", "xrp_low",
+    "xrp_close", "xrp_volume", "yes_bid", "yes_ask", "kalshi_price",
+    "kalshi_volume", "outcome"
+]
+
+
+def _github_headers(token):
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+    }
+
+
+def load_historical_data_from_github():
+    """Load the durable CSV archive. Returns [] when no archive exists."""
+    import base64
+    import csv
+    import io
+    import os
+
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token:
+        logging.warning("GITHUB ARCHIVE NOT LOADED: GITHUB_TOKEN is not configured.")
+        return []
+
+    url = f"{GITHUB_API}/repos/{GITHUB_REPO}/contents/{GITHUB_ARCHIVE_PATH}"
+    try:
+        response = session.get(
+            url,
+            params={"ref": GITHUB_BRANCH},
+            headers=_github_headers(token),
+            timeout=TIMEOUT
+        )
+        if response.status_code == 404:
+            logging.info("GitHub historical archive does not exist yet.")
+            return []
+        response.raise_for_status()
+        encoded = response.json().get("content", "")
+        raw = base64.b64decode(encoded).decode("utf-8")
+        rows = list(csv.DictReader(io.StringIO(raw)))
+        logging.info("GITHUB ARCHIVE LOADED: %s observations.", len(rows))
+        return rows
+    except Exception:
+        logging.exception("GITHUB ARCHIVE LOAD FAILED.")
+        return []
+
+
+def save_historical_data_to_github(new_rows):
+    """Merge observations into a CSV in GitHub; deduplicate by market and timestamp."""
+    import base64
+    import csv
+    import io
+    import os
+
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token:
+        logging.warning("GITHUB ARCHIVE NOT SAVED: GITHUB_TOKEN is not configured.")
+        return None
+
+    url = f"{GITHUB_API}/repos/{GITHUB_REPO}/contents/{GITHUB_ARCHIVE_PATH}"
+    headers = _github_headers(token)
+
+    for attempt in range(3):
+        try:
+            response = session.get(
+                url,
+                params={"ref": GITHUB_BRANCH},
+                headers=headers,
+                timeout=TIMEOUT
+            )
+
+            existing_rows = []
+            content_sha = None
+            if response.status_code == 200:
+                file_data = response.json()
+                content_sha = file_data.get("sha")
+                decoded = base64.b64decode(file_data.get("content", "")).decode("utf-8")
+                existing_rows = list(csv.DictReader(io.StringIO(decoded)))
+            elif response.status_code != 404:
+                response.raise_for_status()
+
+            merged = {}
+            for row in existing_rows + list(new_rows or []):
+                if not row:
+                    continue
+                ticker = str(row.get("market_ticker") or "")
+                timestamp = str(row.get("timestamp") or "")
+                if not ticker or not timestamp:
+                    continue
+                normalized = {column: row.get(column) for column in ARCHIVE_COLUMNS}
+                merged[(ticker, timestamp)] = normalized
+
+            rows = sorted(
+                merged.values(),
+                key=lambda row: (row["market_ticker"], int(row["timestamp"]))
+            )
+            output = io.StringIO()
+            writer = csv.DictWriter(output, fieldnames=ARCHIVE_COLUMNS, lineterminator="\\n")
+            writer.writeheader()
+            writer.writerows(rows)
+            csv_text = output.getvalue()
+            if len(csv_text.encode("utf-8")) > 850_000:
+                logging.error(
+                    "GITHUB ARCHIVE NOT SAVED: CSV reached the safe 850 KB limit; "
+                    "archive needs to be split before it grows further."
+                )
+                return None
+
+            if content_sha and existing_rows:
+                old_output = io.StringIO()
+                old_writer = csv.DictWriter(old_output, fieldnames=ARCHIVE_COLUMNS, lineterminator="\\n")
+                old_writer.writeheader()
+                old_writer.writerows(sorted(
+                    (
+                        {column: row.get(column) for column in ARCHIVE_COLUMNS}
+                        for row in existing_rows
+                    ),
+                    key=lambda row: (row["market_ticker"], int(row["timestamp"]))
+                ))
+                if old_output.getvalue() == csv_text:
+                    logging.info("GITHUB ARCHIVE UNCHANGED: %s observations.", len(rows))
+                    return rows
+
+            import json
+            payload = {
+                "message": f"Update XRP historical research archive ({len(rows)} observations)",
+                "content": base64.b64encode(csv_text.encode("utf-8")).decode("ascii"),
+                "branch": GITHUB_BRANCH
+            }
+            if content_sha:
+                payload["sha"] = content_sha
+
+            saved = session.put(
+                url,
+                headers=headers,
+                data=json.dumps(payload),
+                timeout=TIMEOUT
+            )
+            if saved.status_code == 409 and attempt < 2:
+                logging.warning("GitHub archive changed concurrently; retrying save.")
+                continue
+            saved.raise_for_status()
+            logging.info(
+                "GITHUB ARCHIVE SAVED: %s total observations at %s.",
+                len(rows),
+                GITHUB_ARCHIVE_PATH
+            )
+            return rows
+
+        except Exception:
+            logging.exception("GITHUB ARCHIVE SAVE FAILED (attempt %s/3).", attempt + 1)
+            if attempt == 2:
+                return None
+
+    return None
+
 def collect_historical_data():
     logging.info(
         "Starting historical XRP data collection."
