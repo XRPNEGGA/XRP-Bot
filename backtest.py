@@ -91,6 +91,22 @@ def _prepare_rows(rows):
         vector = _features(row)
         if not ticker or outcome not in ("yes", "no") or timestamp is None or vector is None:
             continue
+
+        # Reject any row whose recorded feature candles extend beyond the
+        # declared prediction timestamp or outside the contract window.
+        kalshi_candle_ts = _number(row.get("kalshi_candle_timestamp"))
+        binance_last_ts = _number(row.get("binance_last_candle_timestamp"))
+        market_open_ts = _number(row.get("market_open_ts"))
+        market_close_ts = _number(row.get("market_close_ts"))
+        if kalshi_candle_ts is not None and kalshi_candle_ts > timestamp:
+            continue
+        if binance_last_ts is not None and binance_last_ts > timestamp:
+            continue
+        if market_open_ts is not None and timestamp < market_open_ts:
+            continue
+        if market_close_ts is not None and timestamp >= market_close_ts:
+            continue
+
         unique[ticker] = {
             "ticker": ticker,
             "timestamp": int(timestamp),
@@ -214,9 +230,24 @@ def _metrics(labels, probabilities):
         )
         for bucket in bins if bucket
     )
+    predicted_yes = [p >= 0.5 for p in clipped]
+    true_positives = sum(predicted and bool(label) for predicted, label in zip(predicted_yes, labels))
+    true_negatives = sum((not predicted) and (not bool(label)) for predicted, label in zip(predicted_yes, labels))
+    false_positives = sum(predicted and (not bool(label)) for predicted, label in zip(predicted_yes, labels))
+    false_negatives = sum((not predicted) and bool(label) for predicted, label in zip(predicted_yes, labels))
     return {
         "count": len(labels),
         "yes_rate": round(sum(labels) / len(labels), 6),
+        "predicted_yes_rate_at_50pct": round(sum(predicted_yes) / len(labels), 6),
+        "confusion_matrix_at_50pct": {
+            "true_positives": true_positives,
+            "true_negatives": true_negatives,
+            "false_positives": false_positives,
+            "false_negatives": false_negatives,
+        },
+        "probability_mean": round(sum(clipped) / len(clipped), 6),
+        "probability_min": round(min(clipped), 6),
+        "probability_max": round(max(clipped), 6),
         "accuracy_at_50pct": round(
             sum((p >= 0.5) == bool(y) for p, y in zip(clipped, labels)) / len(labels),
             6,
@@ -240,12 +271,47 @@ def _slice_summary(rows):
 
 def run_chronological_backtest(rows):
     """Fit on the oldest 70%; report later validation and untouched test periods."""
-    prepared = _prepare_rows(rows)
+    raw_rows = list(rows or [])
+    temporal_audit = {
+        "rows_received": len(raw_rows),
+        "kalshi_candle_timestamps_checked": 0,
+        "binance_last_candle_timestamps_checked": 0,
+        "future_kalshi_candles": 0,
+        "future_binance_candles": 0,
+        "feature_timestamps_outside_market_window": 0,
+    }
+    for row in raw_rows:
+        feature_ts = _number(row.get("feature_timestamp"))
+        kalshi_ts = _number(row.get("kalshi_candle_timestamp"))
+        binance_ts = _number(row.get("binance_last_candle_timestamp"))
+        open_ts = _number(row.get("market_open_ts"))
+        close_ts = _number(row.get("market_close_ts"))
+        if feature_ts is not None and kalshi_ts is not None:
+            temporal_audit["kalshi_candle_timestamps_checked"] += 1
+            temporal_audit["future_kalshi_candles"] += int(kalshi_ts > feature_ts)
+        if feature_ts is not None and binance_ts is not None:
+            temporal_audit["binance_last_candle_timestamps_checked"] += 1
+            temporal_audit["future_binance_candles"] += int(binance_ts > feature_ts)
+        if feature_ts is not None and (
+            (open_ts is not None and feature_ts < open_ts)
+            or (close_ts is not None and feature_ts >= close_ts)
+        ):
+            temporal_audit["feature_timestamps_outside_market_window"] += 1
+    temporal_audit["status"] = (
+        "passed" if not any((
+            temporal_audit["future_kalshi_candles"],
+            temporal_audit["future_binance_candles"],
+            temporal_audit["feature_timestamps_outside_market_window"],
+        )) else "failed"
+    )
+
+    prepared = _prepare_rows(raw_rows)
     count = len(prepared)
     if count < MIN_DATASET_ROWS:
         return {
             "status": "insufficient_data",
             "usable_rows": count,
+            "temporal_integrity": temporal_audit,
             "minimum_rows_required": MIN_DATASET_ROWS,
             "probability_model_validated": False,
             "live_trading_enabled": False,
@@ -305,6 +371,7 @@ def run_chronological_backtest(rows):
     return {
         "status": "completed",
         "usable_rows": count,
+        "temporal_integrity": temporal_audit,
         "feature_names": list(FEATURE_NAMES),
         "split": {
             "method": "chronological",
@@ -319,8 +386,9 @@ def run_chronological_backtest(rows):
         "test_logistic_brier_beats_kalshi_midpoint": model_beats_market_brier,
         "interpretation": (
             "Research-only comparison. The model is trained only on the oldest "
-            "70%; validation and test are later in time. No trade simulation "
-            "or parameter selection is performed on the test period."
+            "70%; validation and test are later in time. Candle timestamps are "
+            "audited against each feature timestamp. No trade simulation or "
+            "parameter selection is performed on the test period."
         ),
         "settlement_source_warning": (
             "Labels are Kalshi's resolved outcomes, but XRP price features use "
