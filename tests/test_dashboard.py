@@ -29,6 +29,7 @@ const fields = {};
 const set = (name, value) => fields[name] = value;
 const document = { getElementById: () => ({}), querySelectorAll: () => [] };
 let connected, pending, active, values, spent;
+const updateContract = () => {};
 const position = { ticker: 'A', side: 'YES', quantity: 1, cost: 51, entry_fee: 1 };
 renderPaper({ cash: 9949, position, realized_pnl: -25, unrealized_pnl: 50, position_bid: 75 });
 assert.equal(fields.chartPnl, '+$0.25');
@@ -56,12 +57,13 @@ assert.throws(() => binanceCloses(candles, 59999), /stale/);
 """
         subprocess.run(["node"], input=script + harness, text=True, check=True)
 
-    def test_three_pages_keep_modes_and_paper_performance(self):
+    def test_four_pages_keep_modes_and_paper_performance(self):
         html = Path("mobile_frontend/index.html").read_text()
         sections = dict(re.findall(r'<section class="screen" id="([^"]+)"[^>]*>(.*?)</section>', html, re.S))
-        self.assertEqual(set(sections), {"Control", "Performance", "Markets"})
+        self.assertEqual(set(sections), {"Control", "Performance", "Markets", "Modes"})
         self.assertIn("<h1>Bot Control</h1>", sections["Control"])
-        self.assertIn("Demo Mode", sections["Control"])
+        self.assertIn("Demo Mode", sections["Modes"])
+        self.assertIn("Real-money trading is disabled", sections["Modes"])
         self.assertIn('id="newSession"', sections["Control"])
         self.assertIn("<h1>Live Trading</h1>", sections["Performance"])
         self.assertIn('id="chartPnl"', sections["Performance"])
@@ -69,3 +71,24 @@ assert.throws(() => binanceCloses(candles, 59999), /stale/);
         self.assertIn("<h1>Market Comparison</h1>", sections["Markets"])
         self.assertIn('id="comparisonPrice"', sections["Markets"])
         self.assertIn('id="marketQuote"', sections["Markets"])
+
+    def test_watch_live_uses_only_the_matching_fresh_contract_quotes(self):
+        html = Path("mobile_frontend/index.html").read_text()
+        script = html[html.index("function contractQuote"):html.index("function renderContract")]
+        harness = """
+const assert = require('node:assert/strict');
+const now = Date.parse('2026-12-09T17:10:00Z');
+const market = {ticker:'A', open_time:'2026-12-09T17:00:00Z', close_time:'2026-12-09T17:15:00Z',
+                yes_bid_dollars:'.52', yes_ask_dollars:'.55', no_bid:45, no_ask:48};
+const feed = {fetched_at:now, markets:[market]};
+const trade = {ticker:'A', side:'NO'};
+assert.deepEqual(contractQuote(feed,trade,now),{time:now,bid:45,ask:48});
+assert.deepEqual(contractQuote(feed,{...trade,side:'YES'},now),{time:now,bid:52,ask:55});
+assert.equal(contractQuote(feed,{...trade,ticker:'B'},now),null);
+assert.equal(contractQuote(feed,trade,now+15001),null);
+assert.equal(contractQuote(feed,trade,now-1),null);
+assert.equal(contractQuote({fetched_at:now+300000,markets:[market]},trade,now+300000),null);
+"""
+        subprocess.run(["node"], input=script + harness, text=True, check=True)
+        self.assertIn('id="watchLive" type="button" hidden', html)
+        self.assertIn('id="contractView" hidden', html)

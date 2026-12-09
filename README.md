@@ -13,8 +13,10 @@ This repository runs a research worker and Streamlit dashboard. The worker can a
 ## Paper trading
 
 Bot Control activates and deactivates the paper worker. Live Trading shows the
-chart, paper P&L, positions and history. Market Comparison shows the current
-Binance XRP/USDT price and Kalshi contract quotes.
+chart, paper P&L, positions and history. **Watch live** opens an in-app,
+read-only chart of observed Kalshi bid and ask quotes for the open paper position.
+Market Comparison shows Binance XRP/USDT and Kalshi quotes. Modes displays paper
+mode and the locked real-money mode.
 
 The worker evaluates entries while the contract is open after a usable closed
 minute candle is available. Quotes and feature data must be fresh and the existing
