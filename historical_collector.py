@@ -1,7 +1,7 @@
 
 import logging
 import requests
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 
 KALSHI_BASE = "https://external-api.kalshi.com/trade-api/v2"
 BINANCE_BASE = "https://data-api.binance.vision/api/v3"
@@ -18,31 +18,71 @@ def to_timestamp(value):
         return None
 
     try:
-        return int(datetime.fromisoformat(
-            value.replace("Z", "+00:00")
-        ).timestamp())
+        return int(
+            datetime.fromisoformat(
+                value.replace("Z", "+00:00")
+            ).timestamp()
+        )
     except (ValueError, TypeError, AttributeError):
         return None
 
 
 def get_historical_markets():
-    response = session.get(
-        f"{KALSHI_BASE}/historical/markets",
-        params={
-            "series_ticker": SERIES_TICKER,
-            "limit": MAX_MARKETS,
-            "mve_filter": "exclude"
-        },
-        timeout=TIMEOUT
+    url = f"{KALSHI_BASE}/historical/markets"
+
+    params = {
+        "series_ticker": SERIES_TICKER,
+        "limit": MAX_MARKETS,
+        "mve_filter": "exclude"
+    }
+
+    logging.info(
+        "Requesting Kalshi historical markets: %s",
+        params
     )
 
-    response.raise_for_status()
-    return response.json().get("markets", [])
+    try:
+        response = session.get(
+            url,
+            params=params,
+            timeout=TIMEOUT
+        )
+
+        if not response.ok:
+            logging.error(
+                "KALSHI HISTORICAL API ERROR: "
+                "status=%s body=%s",
+                response.status_code,
+                response.text
+            )
+
+        response.raise_for_status()
+
+        result = response.json()
+        markets = result.get("markets", [])
+
+        logging.info(
+            "Kalshi historical markets returned: %s",
+            len(markets)
+        )
+
+        return markets
+
+    except requests.RequestException:
+        logging.exception(
+            "Kalshi historical market request failed."
+        )
+        raise
 
 
 def get_kalshi_candles(ticker, start_ts, end_ts):
+    url = (
+        f"{KALSHI_BASE}/historical/markets/"
+        f"{ticker}/candlesticks"
+    )
+
     response = session.get(
-        f"{KALSHI_BASE}/historical/markets/{ticker}/candlesticks",
+        url,
         params={
             "start_ts": start_ts,
             "end_ts": end_ts,
@@ -51,7 +91,17 @@ def get_kalshi_candles(ticker, start_ts, end_ts):
         timeout=TIMEOUT
     )
 
+    if not response.ok:
+        logging.error(
+            "KALSHI CANDLE API ERROR: "
+            "ticker=%s status=%s body=%s",
+            ticker,
+            response.status_code,
+            response.text
+        )
+
     response.raise_for_status()
+
     return response.json().get("candlesticks", [])
 
 
@@ -67,6 +117,14 @@ def get_binance_candles(start_ts, end_ts):
         },
         timeout=TIMEOUT
     )
+
+    if not response.ok:
+        logging.error(
+            "BINANCE CANDLE API ERROR: "
+            "status=%s body=%s",
+            response.status_code,
+            response.text
+        )
 
     response.raise_for_status()
 
@@ -87,19 +145,27 @@ def get_binance_candles(start_ts, end_ts):
 
 
 def collect_historical_data():
-    logging.info("Starting historical XRP data collection.")
+    logging.info(
+        "Starting historical XRP data collection."
+    )
 
     markets = get_historical_markets()
     dataset = []
 
     for market in markets:
+        ticker = market.get("ticker")
+
         try:
-            ticker = market.get("ticker")
             if not ticker:
                 continue
 
-            close_ts = to_timestamp(market.get("close_time"))
-            open_ts = to_timestamp(market.get("open_time"))
+            close_ts = to_timestamp(
+                market.get("close_time")
+            )
+
+            open_ts = to_timestamp(
+                market.get("open_time")
+            )
 
             if not close_ts:
                 continue
@@ -116,12 +182,17 @@ def collect_historical_data():
                 continue
 
             kalshi_candles = get_kalshi_candles(
-                ticker, open_ts, close_ts
+                ticker,
+                open_ts,
+                close_ts
             )
 
             binance_candles = get_binance_candles(
-                open_ts, close_ts
+                open_ts,
+                close_ts
             )
+
+            market_count = 0
 
             for candle in kalshi_candles:
                 timestamp = candle.get("end_period_ts")
@@ -156,23 +227,23 @@ def collect_historical_data():
                     "outcome": result
                 })
 
+                market_count += 1
+
             logging.info(
                 "Collected market %s: %s matched observations.",
                 ticker,
-                len([
-                    row for row in dataset
-                    if row["market_ticker"] == ticker
-                ])
+                market_count
             )
 
         except Exception:
             logging.exception(
                 "Failed collecting market %s",
-                market.get("ticker", "unknown")
+                ticker or "unknown"
             )
 
     logging.info(
-        "Historical collection finished: %s observations from %s markets.",
+        "Historical collection finished: "
+        "%s observations from %s markets.",
         len(dataset),
         len(markets)
     )
@@ -182,4 +253,8 @@ def collect_historical_data():
 
 if __name__ == "__main__":
     data = collect_historical_data()
-    print(f"Collected {len(data)} historical observations.")
+
+    print(
+        f"Collected {len(data)} historical observations.",
+        flush=True
+    )
