@@ -259,3 +259,120 @@ if st.button("Refresh XRP Data"):
 
     except Exception as e:
         st.error(f"Binance connection failed: {e}")
+
+@st.fragment(run_every=5)
+def render_xrp_chart():
+    import plotly.graph_objects as go
+    from market_data import get_binance_data, get_chart_data
+
+    st.divider()
+    st.subheader("XRP Live Price Chart")
+
+    timeframe = st.radio(
+        "Chart timeframe",
+        [
+            "1 Month",
+            "1 Week",
+            "1 Day",
+            "4 Hours",
+            "1 Hour",
+            "15 Minutes",
+            "5 Minutes",
+            "1 Minute",
+            "Live"
+        ],
+        index=8,
+        horizontal=True,
+        key="xrp_chart_timeframe"
+    )
+
+    try:
+        market = get_binance_data()
+        history = get_chart_data(timeframe)
+
+        if not history:
+            st.warning("No chart data available.")
+            return
+
+        prices = [point["price"] for point in history]
+        current_price = market["price"]
+        high_price = max(prices)
+        low_price = min(prices)
+        change = ((prices[-1] / prices[0]) - 1) * 100
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric("Current XRP", f"${current_price:.5f}")
+        col2.metric("Range High", f"${high_price:.5f}")
+        col3.metric(
+            "Range Change",
+            f"{change:+.2f}%"
+        )
+
+        fig = go.Figure()
+
+        # Soft purple glow behind the main price line
+        fig.add_trace(go.Scatter(
+            x=[point["time"] for point in history],
+            y=prices,
+            mode="lines",
+            line=dict(
+                color="rgba(139,92,246,0.20)",
+                width=9
+            ),
+            hoverinfo="skip",
+            showlegend=False
+        ))
+
+        # Main lavender-purple price line
+        fig.add_trace(go.Scatter(
+            x=[point["time"] for point in history],
+            y=prices,
+            mode="lines",
+            name="XRP Price",
+            line=dict(
+                color="#8B5CF6",
+                width=2.5
+            ),
+            fill="tozeroy",
+            fillcolor="rgba(139,92,246,0.07)"
+        ))
+
+        fig.update_layout(
+            height=430,
+            paper_bgcolor="#050508",
+            plot_bgcolor="#050508",
+            font=dict(color="#8B5CF6"),
+            margin=dict(l=10, r=10, t=25, b=10),
+            hovermode="x unified",
+            showlegend=False,
+            xaxis=dict(
+                showgrid=True,
+                gridcolor="#242033",
+                title=None
+            ),
+            yaxis=dict(
+                showgrid=True,
+                gridcolor="#242033",
+                title="Price (USDT)",
+                tickprefix="$"
+            )
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True,
+            config={"displayModeBar": False}
+        )
+
+        st.caption(
+            f"Source: Binance XRPUSDT • "
+            f"Selected range: {timeframe} • "
+            f"Refreshes every 5 seconds while open"
+        )
+
+    except Exception as e:
+        st.error(f"Chart data error: {e}")
+
+
+render_xrp_chart()
