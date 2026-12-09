@@ -1,5 +1,6 @@
 import logging
 import time
+from bisect import bisect_right
 import requests
 from datetime import datetime, timezone
 
@@ -249,17 +250,14 @@ def _close_value(candle, field):
     return values.get("close_dollars", values.get("close"))
 
 
-def _aggregate_xrp_window(binance_rows, open_ts, close_ts):
-    window = [
-        (timestamp, row)
-        for timestamp, row in binance_rows.items()
-        if open_ts < timestamp <= close_ts
-    ]
-    if not window:
+def _aggregate_xrp_window(binance_rows, sorted_timestamps, open_ts, close_ts):
+    left = bisect_right(sorted_timestamps, open_ts)
+    right = bisect_right(sorted_timestamps, close_ts)
+    window_timestamps = sorted_timestamps[left:right]
+    if not window_timestamps:
         return None
 
-    window.sort(key=lambda item: item[0])
-    values = [row for _, row in window]
+    values = [binance_rows[timestamp] for timestamp in window_timestamps]
     return {
         "xrp_open": values[0]["xrp_open"],
         "xrp_high": max(row["xrp_high"] for row in values),
@@ -288,6 +286,7 @@ def collect_historical_data(lookback_days=LOOKBACK_DAYS):
         return []
 
     binance_rows = get_binance_candles(start_ts, end_ts)
+    binance_timestamps = sorted(binance_rows)
 
     live_markets = [
         market for market in markets
@@ -316,7 +315,7 @@ def collect_historical_data(lookback_days=LOOKBACK_DAYS):
             continue
 
         xrp = _aggregate_xrp_window(
-            binance_rows, open_ts, close_ts
+            binance_rows, binance_timestamps, open_ts, close_ts
         )
         if xrp is None:
             continue
