@@ -3,12 +3,10 @@ import json
 import logging
 import threading
 import time
-
 from datetime import datetime, timezone
 
 from market_analysis import get_market_snapshot
 from historical_collector import collect_historical_data
-
 
 logging.basicConfig(
     level=logging.INFO,
@@ -25,22 +23,21 @@ historical_last_collected = None
 
 
 def historical_research_worker():
-    global historical_cache
-    global historical_last_collected
+    global historical_cache, historical_last_collected
 
+    print("HISTORICAL THREAD ENTERED - CHECK 20261209", flush=True)
     logging.info("HISTORICAL THREAD ENTERED.")
 
     while True:
         try:
             logging.info("Starting background historical research.")
-
             data = collect_historical_data()
 
             with historical_lock:
                 historical_cache = data
-                historical_last_collected = (
-                    datetime.now(timezone.utc).isoformat()
-                )
+                historical_last_collected = datetime.now(
+                    timezone.utc
+                ).isoformat()
 
             logging.info(
                 "Historical research updated: %s observations.",
@@ -48,19 +45,17 @@ def historical_research_worker():
             )
 
         except Exception:
-            logging.exception(
-                "Historical research failed. Will retry later."
-            )
+            logging.exception("Historical research failed. Will retry later.")
 
         logging.info(
             "Next historical collection in %s seconds.",
             HISTORICAL_REFRESH_SECONDS
         )
-
         time.sleep(HISTORICAL_REFRESH_SECONDS)
 
 
 def run_worker():
+    print("WORKER BUILD MARKER - CHECK 20261209", flush=True)
     logging.info("XRP background research worker starting.")
     logging.info("SIMULATION MODE - NO ORDERS WILL BE PLACED.")
 
@@ -70,18 +65,18 @@ def run_worker():
         name="historical-research"
     )
 
-    logging.info("Starting historical research thread.")
+    print("ABOUT TO START HISTORICAL THREAD - CHECK 20261209", flush=True)
     research_thread.start()
 
-    logging.info(
-        "Historical research thread started: %s",
-        research_thread.is_alive()
+    print(
+        "HISTORICAL THREAD ALIVE: "
+        + str(research_thread.is_alive()),
+        flush=True
     )
 
     while True:
         try:
             snapshot = get_market_snapshot()
-
             binance = snapshot.get("binance", {})
             markets = snapshot.get("kalshi_markets", [])
 
@@ -90,9 +85,7 @@ def run_worker():
                 historical_date = historical_last_collected
 
             report = {
-                "timestamp": datetime.now(
-                    timezone.utc
-                ).isoformat(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
                 "xrp_price": binance.get("price"),
                 "xrp_change_1m": binance.get("change_1m"),
                 "xrp_change_5m": binance.get("change_5m"),
@@ -104,15 +97,10 @@ def run_worker():
                 "live_trading_enabled": False
             }
 
-            logging.info(
-                "MARKET SNAPSHOT: %s",
-                json.dumps(report)
-            )
+            logging.info("MARKET SNAPSHOT: %s", json.dumps(report))
 
         except Exception:
-            logging.exception(
-                "Market research cycle failed. Will retry."
-            )
+            logging.exception("Market research cycle failed. Will retry.")
 
         time.sleep(POLL_SECONDS)
 
