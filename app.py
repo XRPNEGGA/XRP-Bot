@@ -9,7 +9,6 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-/* BLACK BACKGROUND */
 .stApp {
     background: #030308;
     color: #00BFFF;
@@ -19,21 +18,18 @@ header, footer, #MainMenu {
     visibility: hidden;
 }
 
-/* CENTER THE APP */
 .block-container {
-    max-width: 650px;
-    padding-top: 3rem;
+    max-width: 750px;
+    padding-top: 2rem;
     text-align: center;
 }
 
-/* ALL TEXT NEON BLUE */
 .stApp, .stApp p, .stApp label,
 .stApp h1, .stApp h2, .stApp h3,
 .stApp span, .stApp div {
     color: #00BFFF;
 }
 
-/* MAIN TITLE */
 h1 {
     color: #00BFFF !important;
     text-align: center !important;
@@ -42,18 +38,15 @@ h1 {
     text-shadow: 0 0 8px #008cff, 0 0 22px #0066ff;
 }
 
-/* SECTION HEADINGS */
 h2, h3 {
     text-align: center !important;
     text-shadow: 0 0 8px #007bff;
 }
 
-/* CENTER LABELS */
 [data-testid="stWidgetLabel"] {
     justify-content: center;
 }
 
-/* INPUT BOXES - ANIMATED BLUE CHASING BORDER */
 div[data-baseweb="input"] {
     position: relative;
     isolation: isolate;
@@ -90,7 +83,6 @@ div[data-baseweb="input"]::after {
     pointer-events: none;
 }
 
-/* KEEP INPUT TEXT ABOVE THE BORDER LAYER */
 div[data-baseweb="input"] input {
     position: relative;
     z-index: 1;
@@ -100,12 +92,10 @@ div[data-baseweb="input"] input {
     border: none !important;
 }
 
-/* INPUT GLOW */
 div[data-baseweb="input"]:focus-within {
     box-shadow: 0 0 12px #007bff;
 }
 
-/* PURPLE ANIMATED BUTTON BORDER */
 .stButton button {
     position: relative;
     isolation: isolate;
@@ -149,7 +139,6 @@ div[data-baseweb="input"]:focus-within {
     color: #ffffff !important;
 }
 
-/* ANIMATIONS */
 @keyframes blueChase {
     to { transform: rotate(360deg); }
 }
@@ -158,13 +147,11 @@ div[data-baseweb="input"]:focus-within {
     to { transform: rotate(360deg); }
 }
 
-/* DIVIDERS */
 hr {
     border-color: #006dff !important;
     box-shadow: 0 0 6px #006dff;
 }
 
-/* STATUS BOXES */
 div[data-testid="stAlert"] {
     background: #070b18;
     border: 1px solid #006dff;
@@ -172,22 +159,42 @@ div[data-testid="stAlert"] {
     text-align: center;
 }
 
-/* REDUCE EXTRA STREAMLIT COLOR ACCENTS */
 .stApp [data-testid="stMarkdownContainer"] {
     text-align: center;
+}
+
+div[data-testid="stMetric"] {
+    background: #090914;
+    border: 1px solid #29213D;
+    border-radius: 12px;
+    padding: 14px;
 }
 </style>
 """, unsafe_allow_html=True)
 
+# HEADER
 st.markdown(
     "<h1>15 minute XRP !👾!</h1>",
     unsafe_allow_html=True
 )
 
-st.caption("KALSHI  •  XRP  •  15-MINUTE MARKETS")
+st.caption("KALSHI  •  XRP  •  TRADING COMMAND CENTER")
 
 st.divider()
 
+# BOT STATUS
+st.subheader("BOT CONTROL CENTER")
+
+st.info("BOT STATUS: STANDBY")
+
+st.warning(
+    "LIVE TRADING IS DISABLED. "
+    "Order execution, fill tracking, risk controls, "
+    "and automatic exits still need verification."
+)
+
+# TRADING SETTINGS
+st.divider()
 st.subheader("TRADING SETTINGS")
 
 trade_amount = st.number_input(
@@ -204,175 +211,60 @@ session_cap = st.number_input(
     step=1.0
 )
 
-st.write(f"TRADE AMOUNT: ${trade_amount:.2f}")
-st.write(f"SESSION LIMIT: ${session_cap:.2f}")
+col1, col2 = st.columns(2)
 
+with col1:
+    st.metric("TRADE SIZE", f"${trade_amount:.2f}")
+
+with col2:
+    st.metric("SESSION CAP", f"${session_cap:.2f}")
+
+st.caption("Settings are displayed here; they are not yet connected to live order execution.")
+
+# ACCOUNT CONNECTION
 st.divider()
-
 st.subheader("ACCOUNT CONNECTION")
 
 if (
     "KALSHI_API_KEY_ID" in st.secrets
     and "KALSHI_PRIVATE_KEY" in st.secrets
 ):
-    st.info("KALSHI CREDENTIALS CONFIGURED")
+    st.success("KALSHI CREDENTIALS CONFIGURED")
 else:
     st.warning("KALSHI CREDENTIALS NOT CONFIGURED")
 
+# MARKET CONNECTION
 st.divider()
+st.subheader("MARKET CONNECTIONS")
 
-st.subheader("BOT STATUS")
+try:
+    from market_data import get_binance_data
 
-st.info("WAITING FOR MARKET-DATA CONNECTION")
+    data = get_binance_data()
 
-st.warning(
-    "LIVE TRADING IS DISABLED UNTIL ORDER EXECUTION, "
-    "FILL TRACKING, AND AUTOMATIC EXITS ARE VERIFIED."
+    st.success("BINANCE DATA CONNECTED")
+    st.metric("XRP SPOT PRICE", f"${data['price']:.5f}")
+
+except Exception:
+    st.warning("BINANCE DATA CONNECTION UNAVAILABLE")
+
+st.info(
+    "KALSHI MARKET CONNECTION: NOT YET VERIFIED"
 )
 
-if st.button("REFRESH DASHBOARD"):
-    st.rerun()
+# NAVIGATION GUIDE
+st.divider()
+st.subheader("APP NAVIGATION")
+
+st.write("📊 LIVE TRADING — Chart, live P&L and trade activity")
+
+st.write("⚖️ MARKET COMPARISON — Binance versus Kalshi")
+
+st.caption(
+    "Use the app navigation menu to switch between pages."
+)
 
 st.divider()
-st.subheader("Live XRP Market Data")
 
-if st.button("Refresh XRP Data"):
-    try:
-        from market_data import get_binance_data
-
-        data = get_binance_data()
-
-        st.success("Binance data connected.")
-
-        st.metric("XRP Price", f"${data['price']:.4f}")
-        st.metric("24-Hour Change", f"{data['change_24h']:.2f}%")
-        st.metric("1-Minute Change", f"{data['change_1m']:.4f}%")
-        st.metric("5-Minute Change", f"{data['change_5m']:.4f}%")
-
-        st.write(
-            f"24-hour volume: {data['volume_24h_xrp']:,.0f} XRP"
-        )
-
-        st.write(
-            f"1-minute volume: {data['volume_1m_xrp']:,.0f} XRP"
-        )
-
-    except Exception as e:
-        st.error(f"Binance connection failed: {e}")
-
-@st.fragment(run_every=5)
-def render_xrp_chart():
-    import plotly.graph_objects as go
-    from market_data import get_binance_data, get_chart_data
-
-    st.divider()
-    st.subheader("XRP Live Price Chart")
-
-    timeframe = st.radio(
-        "Chart timeframe",
-        [
-            "1 Month",
-            "1 Week",
-            "1 Day",
-            "4 Hours",
-            "1 Hour",
-            "15 Minutes",
-            "5 Minutes",
-            "1 Minute",
-            "Live"
-        ],
-        index=8,
-        horizontal=True,
-        key="xrp_chart_timeframe"
-    )
-
-    try:
-        market = get_binance_data()
-        history = get_chart_data(timeframe)
-
-        if not history:
-            st.warning("No chart data available.")
-            return
-
-        prices = [point["price"] for point in history]
-        current_price = market["price"]
-        high_price = max(prices)
-        low_price = min(prices)
-        change = ((prices[-1] / prices[0]) - 1) * 100
-
-        col1, col2, col3 = st.columns(3)
-
-        col1.metric("Current XRP", f"${current_price:.5f}")
-        col2.metric("Range High", f"${high_price:.5f}")
-        col3.metric(
-            "Range Change",
-            f"{change:+.2f}%"
-        )
-
-        fig = go.Figure()
-
-        # Soft purple glow behind the main price line
-        fig.add_trace(go.Scatter(
-            x=[point["time"] for point in history],
-            y=prices,
-            mode="lines",
-            line=dict(
-                color="rgba(139,92,246,0.20)",
-                width=9
-            ),
-            hoverinfo="skip",
-            showlegend=False
-        ))
-
-        # Main lavender-purple price line
-        fig.add_trace(go.Scatter(
-            x=[point["time"] for point in history],
-            y=prices,
-            mode="lines",
-            name="XRP Price",
-            line=dict(
-                color="#8B5CF6",
-                width=2.5
-            ),
-            fill="tozeroy",
-            fillcolor="rgba(139,92,246,0.07)"
-        ))
-
-        fig.update_layout(
-            height=430,
-            paper_bgcolor="#050508",
-            plot_bgcolor="#050508",
-            font=dict(color="#8B5CF6"),
-            margin=dict(l=10, r=10, t=25, b=10),
-            hovermode="x unified",
-            showlegend=False,
-            xaxis=dict(
-                showgrid=True,
-                gridcolor="#242033",
-                title=None
-            ),
-            yaxis=dict(
-                showgrid=True,
-                gridcolor="#242033",
-                title="Price (USDT)",
-                tickprefix="$"
-            )
-        )
-
-        st.plotly_chart(
-            fig,
-            use_container_width=True,
-            config={"displayModeBar": False}
-        )
-
-        st.caption(
-            f"Source: Binance XRPUSDT • "
-            f"Selected range: {timeframe} • "
-            f"Refreshes every 5 seconds while open"
-        )
-
-    except Exception as e:
-        st.error(f"Chart data error: {e}")
-
-
-render_xrp_chart()
+if st.button("REFRESH COMMAND CENTER"):
+    st.rerun()
