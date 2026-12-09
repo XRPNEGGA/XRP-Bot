@@ -322,7 +322,15 @@ def collect_historical_data(lookback_days=LOOKBACK_DAYS):
             continue
 
         candles = kalshi_rows.get(ticker, [])
-        candle = candles[-1] if candles else {}
+        # Daily bars are requested in batches. Select the bar nearest this
+        # 15-minute market's close, rather than blindly taking the final bar
+        # in a 60-day response.
+        candle = min(
+            candles,
+            key=lambda item: abs(
+                int(item.get("end_period_ts") or close_ts) - close_ts
+            )
+        ) if candles else {}
         price = _close_value(candle, "price")
         bid = _close_value(candle, "yes_bid")
         ask = _close_value(candle, "yes_ask")
