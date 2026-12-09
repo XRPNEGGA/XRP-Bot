@@ -234,6 +234,14 @@ def run_worker():
                 "backtest_status": backtest.get("status") if isinstance(backtest, dict) else None,
                 "backtest_test_model_brier": backtest_test_model.get("brier_score"),
                 "backtest_test_market_brier": backtest_test_market.get("brier_score"),
+                "backtest_results_research_usable": (
+                    backtest.get("results_research_usable", False)
+                    if isinstance(backtest, dict) else False
+                ),
+                "backtest_temporal_integrity_status": (
+                    backtest.get("temporal_integrity", {}).get("status")
+                    if isinstance(backtest, dict) else None
+                ),
                 "probability_model_validated": False,
                 "live_trading_enabled": False
             }
