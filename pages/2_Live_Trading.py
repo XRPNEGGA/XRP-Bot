@@ -17,7 +17,10 @@ st.markdown("""
     background: #030308;
     color: #00BFFF;
 }
-header, footer, #MainMenu {
+header {
+    background: transparent !important;
+}
+footer, #MainMenu {
     visibility: hidden;
 }
 .block-container {
@@ -38,8 +41,8 @@ div[data-testid="stMetric"] {
 
 st.title("XRP LIVE TRADING")
 st.caption("KALSHI • XRP • MARKET MONITOR")
-
 st.divider()
+
 
 @st.fragment(run_every=5)
 def live_chart():
@@ -74,9 +77,6 @@ def live_chart():
 
         high_price = max(prices)
         low_price = min(prices)
-        change = (prices[-1] / prices[0] - 1) * 100
-
-        st.markdown("### XRP / USDT")
 
         a, b, c = st.columns(3)
         a.metric("CURRENT PRICE", f"${market['price']:.5f}")
@@ -89,10 +89,7 @@ def live_chart():
             x=times,
             y=prices,
             mode="lines",
-            line=dict(
-                color="rgba(139,92,246,0.16)",
-                width=9
-            ),
+            line=dict(color="rgba(139,92,246,0.16)", width=9),
             hoverinfo="skip",
             showlegend=False
         ))
@@ -102,10 +99,7 @@ def live_chart():
             y=prices,
             mode="lines",
             name="XRP",
-            line=dict(
-                color=PURPLE,
-                width=2.5
-            ),
+            line=dict(color=PURPLE, width=2.5),
             fill="tozeroy",
             fillcolor="rgba(139,92,246,0.07)"
         ))
@@ -150,14 +144,15 @@ def live_chart():
 live_chart()
 
 st.divider()
-
-# LIVE PROFIT AND LOSS
 st.subheader("LIVE BOT PROFIT / LOSS")
 
 st.metric(
     "CURRENT OPEN TRADE P&L",
     "NOT CONNECTED",
-    help="Will display actual Kalshi position profit/loss after fill and position tracking is implemented."
+    help=(
+        "Will display actual Kalshi position profit/loss "
+        "after fill and position tracking is implemented."
+    )
 )
 
 st.caption(
@@ -166,6 +161,5 @@ st.caption(
 )
 
 st.divider()
-
 st.subheader("BOT ACTIVITY")
 st.info("No verified live trading activity yet.")
