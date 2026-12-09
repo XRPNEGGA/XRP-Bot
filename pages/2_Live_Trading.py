@@ -3,12 +3,6 @@ import streamlit as st
 import plotly.graph_objects as go
 from market_data import get_chart_data, get_binance_data
 
-st.set_page_config(
-    page_title="XRP Live Trading",
-    page_icon="📈",
-    layout="wide"
-)
-
 PURPLE = "#8B5CF6"
 
 st.markdown("""
@@ -16,16 +10,6 @@ st.markdown("""
 .stApp {
     background: #030308;
     color: #00BFFF;
-}
-header {
-    background: transparent !important;
-}
-footer, #MainMenu {
-    visibility: hidden;
-}
-.block-container {
-    max-width: 1200px;
-    padding-top: 2rem;
 }
 h1, h2, h3, p, label {
     color: #00BFFF;
@@ -40,7 +24,7 @@ div[data-testid="stMetric"] {
 """, unsafe_allow_html=True)
 
 st.title("XRP LIVE TRADING")
-st.caption("KALSHI • XRP • MARKET MONITOR")
+st.caption("BINANCE XRP SPOT PRICE • MARKET MONITOR")
 st.divider()
 
 
@@ -49,15 +33,9 @@ def live_chart():
     timeframe = st.radio(
         "CHART TIMEFRAME",
         [
-            "1 Month",
-            "1 Week",
-            "1 Day",
-            "4 Hours",
-            "1 Hour",
-            "15 Minutes",
-            "5 Minutes",
-            "1 Minute",
-            "Live"
+            "1 Month", "1 Week", "1 Day",
+            "4 Hours", "1 Hour", "15 Minutes",
+            "5 Minutes", "1 Minute", "Live"
         ],
         index=8,
         horizontal=True,
@@ -75,13 +53,10 @@ def live_chart():
         prices = [point["price"] for point in history]
         times = [point["time"] for point in history]
 
-        high_price = max(prices)
-        low_price = min(prices)
-
         a, b, c = st.columns(3)
         a.metric("CURRENT PRICE", f"${market['price']:.5f}")
-        b.metric("PERIOD HIGH", f"${high_price:.5f}")
-        c.metric("PERIOD LOW", f"${low_price:.5f}")
+        b.metric("PERIOD HIGH", f"${max(prices):.5f}")
+        c.metric("PERIOD LOW", f"${min(prices):.5f}")
 
         fig = go.Figure()
 
@@ -112,11 +87,7 @@ def live_chart():
             margin=dict(l=15, r=15, t=25, b=15),
             hovermode="x unified",
             showlegend=False,
-            xaxis=dict(
-                showgrid=False,
-                title=None,
-                rangeslider=dict(visible=False)
-            ),
+            xaxis=dict(showgrid=False, title=None),
             yaxis=dict(
                 showgrid=True,
                 gridcolor="#29213D",
@@ -128,8 +99,7 @@ def live_chart():
         st.plotly_chart(
             fig,
             use_container_width=True,
-            config={"displayModeBar": False},
-            key="xrp_live_price_chart"
+            config={"displayModeBar": False}
         )
 
         st.caption(
@@ -145,19 +115,11 @@ live_chart()
 
 st.divider()
 st.subheader("LIVE BOT PROFIT / LOSS")
-
-st.metric(
-    "CURRENT OPEN TRADE P&L",
-    "NOT CONNECTED",
-    help=(
-        "Will display actual Kalshi position profit/loss "
-        "after fill and position tracking is implemented."
-    )
-)
+st.metric("CURRENT OPEN TRADE P&L", "NOT CONNECTED")
 
 st.caption(
-    "Actual profit and loss will be connected to Kalshi fills, "
-    "position values, fees and settlements. No simulated profit is shown."
+    "Actual P&L will be connected to verified Kalshi fills, "
+    "position values, fees and settlements."
 )
 
 st.divider()
