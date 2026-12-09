@@ -291,6 +291,14 @@ def save_historical_data_to_github(new_rows):
             if saved.status_code == 409 and attempt < 2:
                 logging.warning("GitHub archive changed concurrently; retrying save.")
                 continue
+            if not saved.ok:
+                # GitHub's response message identifies permission, branch, or token problems.
+                # Never log request headers or the token itself.
+                logging.error(
+                    "GitHub archive API rejected the save: HTTP %s; response: %s",
+                    saved.status_code,
+                    saved.text[:500]
+                )
             saved.raise_for_status()
             logging.info(
                 "GITHUB ARCHIVE SAVED: %s total observations at %s.",
