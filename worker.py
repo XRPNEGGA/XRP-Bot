@@ -143,6 +143,7 @@ def historical_research_worker():
                         "usable_rows": backtest_report.get("usable_rows"),
                         "split": backtest_report.get("split"),
                         "temporal_integrity": backtest_report.get("temporal_integrity"),
+                        "results_research_usable": backtest_report.get("results_research_usable"),
                         "test_logistic_brier_beats_kalshi_midpoint": backtest_report.get(
                             "test_logistic_brier_beats_kalshi_midpoint"
                         ),
