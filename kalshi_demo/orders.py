@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import re
 import time
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import requests
 from cryptography.exceptions import UnsupportedAlgorithm
@@ -14,6 +14,8 @@ DEMO_ORIGIN = "https://external-api.demo.kalshi.co"
 PREFIX = "/trade-api/v2"
 ORDER_WRITE = "/portfolio/events/orders"
 ORDER_READ = "/portfolio/orders"
+TRANSFER_PATH = "/portfolio/intra_exchange_instance_transfer"
+DEMO_XRP_FUNDING_ID = str(uuid5(NAMESPACE_URL, "https://github.com/XRPNEGGA/XRP-Bot/kalshi-demo/xrp-funding/v1"))
 
 
 class DemoTestError(Exception):
@@ -53,7 +55,7 @@ def demo_request(key_id, key, method, path, *, expected=200, params=None, body=N
     return data
 
 
-def run_order_test(key_id, key_file, *, diagnose=False):
+def run_order_test(key_id, key_file, *, diagnose=False, fund=False):
     if not key_id or not key_file:
         print("Kalshi Demo order test failed: missing demo credentials.")
         return 1
@@ -69,7 +71,7 @@ def run_order_test(key_id, key_file, *, diagnose=False):
             state = "available" if balance >= 2 else "below 2¢"
             print(f"Kalshi Demo diagnostic: {ticker}, exchange index {exchange_index}, virtual cash {state}. No order sent.")
             return 0
-        result = test_order_lifecycle(key_id, key)
+        result = test_order_lifecycle(key_id, key, fund=fund)
     except DemoTestError as exc:
         print(f"Kalshi Demo order test failed: {exc}.")
         return 1
@@ -100,13 +102,15 @@ def select_market():
     raise DemoTestError("no active Demo XRP market with at least one minute remaining and a known exchange index")
 
 
-def shard_balance(key_id, key, exchange_index):
+def shard_balance(key_id, key, exchange_index, *, allow_missing=False):
     try:
         result = demo_request(key_id, key, "GET", "/portfolio/balance", params={
             "exchange_index": exchange_index, "subaccount": 0,
         })
     except DemoHTTPError as exc:
         if exc.code == "insufficient_shard_balance":
+            if allow_missing:
+                return 0
             raise DemoTestError(f"virtual balance missing on exchange index {exchange_index}") from exc
         raise
     balance = result.get("balance")
@@ -115,10 +119,47 @@ def shard_balance(key_id, key, exchange_index):
     return balance
 
 
-def test_order_lifecycle(key_id, key):
+def fund_xrp_index(key_id, key, exchange_index):
+    if exchange_index != 2:
+        raise DemoTestError("funding is limited to Demo XRP exchange index 2")
+    if shard_balance(key_id, key, 0) < 100:
+        raise DemoTestError("default Demo index has less than $1 of virtual cash")
+    try:
+        result = demo_request(key_id, key, "POST", TRANSFER_PATH, body={
+            "client_transfer_id": DEMO_XRP_FUNDING_ID,
+            "source": "event_contract",
+            "destination": "event_contract",
+            "source_exchange_shard": 0,
+            "destination_exchange_shard": exchange_index,
+            "amount": 10000,
+        })
+    except DemoHTTPError as exc:
+        # A prior accepted request with this ID is never replaced with a new ID.
+        if exc.status != 409:
+            raise DemoTestError(f"virtual funding not confirmed: {exc}; no order sent") from exc
+        print("Demo funding request already exists; checking XRP virtual balance.", flush=True)
+    else:
+        if not isinstance(result.get("transfer_id"), str) or not result["transfer_id"]:
+            raise DemoTestError("virtual funding receipt missing; no order sent")
+        print("Kalshi accepted the $1 virtual transfer; waiting for XRP balance.", flush=True)
+    for _ in range(8):
+        time.sleep(2)
+        if shard_balance(key_id, key, exchange_index, allow_missing=True) >= 2:
+            return
+    raise DemoTestError("XRP virtual balance has not updated yet; no order sent")
+
+
+def test_order_lifecycle(key_id, key, *, fund=False):
     ticker, exchange_index = select_market()
-    if shard_balance(key_id, key, exchange_index) < 2:
-        raise DemoTestError(f"virtual balance below 2¢ on exchange index {exchange_index}; no order sent")
+    balance = (shard_balance(key_id, key, exchange_index, allow_missing=True)
+               if fund else shard_balance(key_id, key, exchange_index))
+    if balance < 2:
+        if not fund:
+            raise DemoTestError(f"virtual balance below 2¢ on exchange index {exchange_index}; no order sent")
+        fund_xrp_index(key_id, key, exchange_index)
+        ticker, current_index = select_market()
+        if current_index != exchange_index:
+            raise DemoTestError("XRP index changed during funding; no order sent")
 
     client_id = f"xrp-demo-check-{uuid4().hex}"
     print(f"Kalshi Demo test intent: {ticker}, exchange index {exchange_index}, client ID {client_id}.", flush=True)

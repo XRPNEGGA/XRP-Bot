@@ -67,12 +67,14 @@ def check(key_id, key_file):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", nargs="?", choices=("check", "order-test", "order-diagnose"), default="check")
+    parser.add_argument("command", nargs="?", choices=("check", "order-test", "order-diagnose", "fund-order-test"), default="check")
     options = parser.parse_args()
     key_id, key_file = os.getenv("KALSHI_DEMO_KEY_ID"), os.getenv("KALSHI_DEMO_KEY_FILE")
-    if options.command in ("order-test", "order-diagnose"):
+    if options.command in ("order-test", "order-diagnose", "fund-order-test"):
         from kalshi_demo.orders import run_order_test
-        return run_order_test(key_id, key_file, diagnose=options.command == "order-diagnose")
+        return run_order_test(
+            key_id, key_file, diagnose=options.command == "order-diagnose", fund=options.command == "fund-order-test",
+        )
     failure = check(key_id, key_file)
     if failure:
         print(f"Kalshi Demo connection failed: {failure}.")

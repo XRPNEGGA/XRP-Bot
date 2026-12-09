@@ -54,3 +54,14 @@ enough virtual cash for the test. It submits no order. The regular order test
 uses the same per-index balance check before sending an order and logs the
 exchange's structured rejection code when available. It cannot move funds
 between indexes.
+
+### Fund the Demo XRP index for the order test
+
+For a manually requested run, set the CMD override to `fund-order-test`.
+If XRP exchange index 2 has less than 2¢ available and Demo index 0 has
+at least $1, this command requests a single $1.00 virtual transfer from
+index 0 to index 2 within the same Demo Predictions account. It uses a
+fixed transfer ID to handle repeated submissions without creating another
+transfer for this test. It waits to observe the XRP balance before
+attempting the one-contract order test. If XRP already has enough virtual
+cash, it skips the transfer. No transfer or order is sent to production.

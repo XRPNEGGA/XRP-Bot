@@ -63,3 +63,31 @@ class KalshiDemoOrderTests(TestCase):
             execute_demo_test("fixture", object())
         self.assertEqual([call.args[2] for call in request.call_args_list], ["GET", "GET"])
         self.assertEqual(request.call_args.kwargs["params"], {"exchange_index": 2, "subaccount": 0})
+
+    @patch("kalshi_demo.orders.time.sleep")
+    @patch("kalshi_demo.orders.demo_request")
+    def test_opt_in_moves_one_virtual_dollar_and_checks_balance_before_order(self, request, sleep):
+        request.side_effect = [
+            self.market, {"balance": 0}, {"balance": 10000}, {"transfer_id": "fund-1"},
+            {"balance": 0}, {"balance": 100}, self.market,
+            self.accepted, {"order_id": "demo-123"}, self.final(status="canceled", filled="0.00"),
+        ]
+        self.assertEqual(execute_demo_test("fixture", object(), fund=True)["status"], "cancel confirmed")
+        writes = [call for call in request.call_args_list if call.args[2] == "POST"]
+        self.assertEqual(len(writes), 2)
+        transfer = writes[0].kwargs["body"]
+        self.assertEqual(transfer["amount"], 10000)
+        self.assertEqual(transfer["source_exchange_shard"], 0)
+        self.assertEqual(transfer["destination_exchange_shard"], 2)
+        self.assertEqual(transfer["source"], "event_contract")
+        self.assertEqual(writes[1].kwargs["body"]["exchange_index"], 2)
+
+    @patch("kalshi_demo.orders.time.sleep")
+    @patch("kalshi_demo.orders.demo_request")
+    def test_unobserved_transfer_does_not_submit_order(self, request, sleep):
+        request.side_effect = [self.market, {"balance": 0}, {"balance": 10000},
+                               {"transfer_id": "fund-1"}] + [{"balance": 0}] * 8
+        with self.assertRaisesRegex(DemoTestError, "no order sent"):
+            execute_demo_test("fixture", object(), fund=True)
+        self.assertEqual([call.args[3] for call in request.call_args_list if call.args[2] == "POST"],
+                         ["/portfolio/intra_exchange_instance_transfer"])
