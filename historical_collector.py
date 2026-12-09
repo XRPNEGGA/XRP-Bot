@@ -198,79 +198,107 @@ def get_binance_candles(start_ts, end_ts):
     return rows
 
 
-def _market_candle_budget(market):
-    open_ts = to_timestamp(market.get("open_time"))
-    close_ts = to_timestamp(market.get("close_time"))
-    if open_ts is None or close_ts is None or close_ts <= open_ts:
-        return None
-    return max(1, int(math.ceil((close_ts - open_ts) / 60)))
+def _batch_candle_budget(markets):
+    """Estimate response candles for a shared time range across all tickers."""
+    if not markets:
+        return 0
+    open_times = [to_timestamp(market.get("open_time")) for market in markets]
+    close_times = [to_timestamp(market.get("close_time")) for market in markets]
+    if any(value is None for value in open_times + close_times):
+        return KALSHI_BATCH_CANDLE_BUDGET + 1
+    shared_minutes = max(
+        1,
+        int(math.ceil((max(close_times) - min(open_times)) / 60))
+    )
+    return shared_minutes * len(markets)
 
 
-def _batch_live_kalshi_candles(markets):
+def _build_live_candle_batches(markets):
     """
-    Fetch 1-minute candles for live markets in bounded batches.
-
-    Each batch uses the earliest open and latest close among its contracts.
-    The estimated total number of market-minutes is capped below Kalshi's
-    10,000-candle batch response limit.
+    Group nearby contracts so the shared start/end range multiplied by the
+    number of tickers stays below Kalshi's 10,000-candle response cap.
     """
-    results = {}
     batches = []
-    current_batch = []
-    current_budget = 0
+    current = []
 
     for market in markets:
-        budget = _market_candle_budget(market)
-        if budget is None:
+        open_ts = to_timestamp(market.get("open_time"))
+        close_ts = to_timestamp(market.get("close_time"))
+        if open_ts is None or close_ts is None or close_ts <= open_ts:
             logging.warning(
                 "Skipping Kalshi candle request for %s: invalid market times.",
                 market.get("ticker")
             )
             continue
 
-        would_exceed = (
-            current_batch
+        candidate = current + [market]
+        if (
+            current
             and (
-                len(current_batch) >= BATCH_TICKER_LIMIT
-                or current_budget + budget > KALSHI_BATCH_CANDLE_BUDGET
+                len(candidate) > BATCH_TICKER_LIMIT
+                or _batch_candle_budget(candidate) > KALSHI_BATCH_CANDLE_BUDGET
             )
-        )
-        if would_exceed:
-            batches.append(current_batch)
-            current_batch = []
-            current_budget = 0
+        ):
+            batches.append(current)
+            current = [market]
+        else:
+            current = candidate
 
-        current_batch.append(market)
-        current_budget += budget
+        if _batch_candle_budget(current) > KALSHI_BATCH_CANDLE_BUDGET:
+            logging.error(
+                "Single Kalshi market %s exceeds the candle response budget.",
+                market.get("ticker")
+            )
+            current = []
 
-    if current_batch:
-        batches.append(current_batch)
+    if current:
+        batches.append(current)
+    return batches
+
+
+def _batch_live_kalshi_candles(markets):
+    """Fetch live-market one-minute candles in response-size-safe batches."""
+    results = {}
+    batches = _build_live_candle_batches(markets)
+    logging.info(
+        "Kalshi candle batching: %s markets split into %s requests "
+        "(maximum estimated response size %s candles).",
+        len(markets),
+        len(batches),
+        KALSHI_BATCH_CANDLE_BUDGET
+    )
 
     for batch_number, batch in enumerate(batches, start=1):
-        open_times = [
-            to_timestamp(market["open_time"]) for market in batch
-        ]
-        close_times = [
-            to_timestamp(market["close_time"]) for market in batch
-        ]
-        payload = _get_json(
-            f"{KALSHI_BASE}/markets/candlesticks",
-            {
-                "market_tickers": ",".join(
-                    market["ticker"] for market in batch
-                ),
-                "start_ts": min(open_times),
-                "end_ts": max(close_times),
-                "period_interval": 1
-            }
-        )
+        open_times = [to_timestamp(market["open_time"]) for market in batch]
+        close_times = [to_timestamp(market["close_time"]) for market in batch]
+        params = {
+            "market_tickers": ",".join(market["ticker"] for market in batch),
+            "start_ts": min(open_times),
+            "end_ts": max(close_times),
+            "period_interval": 1
+        }
+
+        try:
+            payload = _get_json(
+                f"{KALSHI_BASE}/markets/candlesticks",
+                params
+            )
+        except requests.HTTPError as exc:
+            logging.exception(
+                "Kalshi candle batch %s/%s failed for %s markets "
+                "(estimated %s candles); continuing without this batch.",
+                batch_number,
+                len(batches),
+                len(batch),
+                _batch_candle_budget(batch)
+            )
+            continue
 
         for item in payload.get("markets", []):
             ticker = item.get("market_ticker") or item.get("ticker")
             if ticker:
                 results[ticker] = item.get("candlesticks", [])
 
-        candle_count = sum(len(rows) for rows in results.values())
         logging.info(
             "Kalshi 1-minute candle batch %s/%s: %s markets requested; "
             "%s market candle series returned; %s candles collected so far.",
@@ -278,7 +306,7 @@ def _batch_live_kalshi_candles(markets):
             len(batches),
             len(batch),
             sum(1 for market in batch if results.get(market["ticker"])),
-            candle_count
+            sum(len(rows) for rows in results.values())
         )
 
     return results
