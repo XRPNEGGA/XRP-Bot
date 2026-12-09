@@ -32,8 +32,7 @@ def get_historical_markets():
 
     params = {
         "series_ticker": SERIES_TICKER,
-        "limit": MAX_MARKETS,
-        "mve_filter": "exclude"
+        "limit": MAX_MARKETS
     }
 
     logging.info(
