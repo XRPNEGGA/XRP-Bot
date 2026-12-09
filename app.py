@@ -15,6 +15,17 @@ h1,h2,h3 {color:#f2f4ff}
 .stButton button[kind="primary"] {background:linear-gradient(120deg,#006caa,#123b86);border:1px solid #00BFFF;color:white;border-radius:14px;min-height:48px}
 .stTabs [data-baseweb="tab-list"] {gap:8px}
 .stTabs [aria-selected="true"] {color:#00BFFF}
+header[data-testid="stHeader"]{display:none} #MainMenu,footer{visibility:hidden}
+.block-container{max-width:460px;padding:24px 18px 110px}
+.stApp{background:radial-gradient(ellipse at top,#101328,#030308 55%)}
+h1{font-size:26px!important} h2{font-size:23px!important}
+[data-testid="stMetric"]{background:linear-gradient(145deg,#111323,#080910);border-radius:18px;padding:18px}
+.stButton button[kind="primary"]{background:linear-gradient(110deg,#007edc,#00bfff);box-shadow:0 0 22px #00bfff44;min-height:58px;font-weight:700}
+.st-key-bottom_nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,460px);z-index:999;background:#080912;border-top:1px solid #29213D;padding:10px 8px max(14px,env(safe-area-inset-bottom))}
+.st-key-bottom_nav [data-testid="stHorizontalBlock"]{gap:4px;flex-wrap:nowrap}
+.st-key-bottom_nav [data-testid="stColumn"]{min-width:0!important;flex:1 1 0!important;width:25%!important}
+.st-key-bottom_nav button{min-height:52px;font-size:12px;padding:4px;border:0;background:transparent;color:#a7a8bd}
+.st-key-bottom_nav button[kind="primary"]{background:#102337;color:#00BFFF;box-shadow:none;min-height:52px}
 </style>""",unsafe_allow_html=True)
 for key, value in {"research_active":False,"trade_amount":5.0,"spending_limit":5.0}.items():
     if key not in st.session_state:
@@ -144,4 +155,13 @@ def modes():
 
 st.title("XRP Trading Bot")
 st.caption("Kalshi 15-minute markets • Demo mode • Real trading disabled")
-st.navigation([st.Page(control,title="Control",default=True),st.Page(market_view,title="Markets"),st.Page(performance,title="Performance"),st.Page(modes,title="Modes")],position="top").run()
+if "active_page" not in st.session_state:
+    st.session_state.active_page="Control"
+views={"Control":control,"Markets":market_view,"Performance":performance,"Modes":modes}
+views[st.session_state.active_page]()
+with st.container(key="bottom_nav"):
+    columns=st.columns(4)
+    for column,(name,symbol) in zip(columns,[("Control","⌂"),("Markets","↗"),("Performance","◫"),("Modes","⚙")]):
+        if column.button(f"{symbol} {name}",key="nav_"+name,type="primary" if st.session_state.active_page==name else "secondary",use_container_width=True):
+            st.session_state.active_page=name
+            st.rerun()
