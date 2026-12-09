@@ -50,6 +50,8 @@ class ChronologicalBacktestTests(unittest.TestCase):
     def test_backtest_uses_chronological_train_validation_test_splits(self):
         report = run_chronological_backtest(make_rows(200))
         self.assertEqual(report["status"], "completed")
+        self.assertTrue(report["results_research_usable"])
+        self.assertEqual(report["temporal_integrity"]["status"], "passed")
         split = report["split"]
         self.assertEqual(split["training_rows"], 140)
         self.assertEqual(split["validation_rows"], 30)
@@ -82,6 +84,8 @@ class ChronologicalBacktestTests(unittest.TestCase):
         self.assertEqual(report["temporal_integrity"]["future_kalshi_candles"], 1)
         self.assertEqual(report["temporal_integrity"]["future_binance_candles"], 1)
         self.assertEqual(report["temporal_integrity"]["status"], "failed")
+        self.assertFalse(report["results_research_usable"])
+        self.assertFalse(report["test_logistic_brier_beats_kalshi_midpoint"])
         self.assertEqual(report["usable_rows"], 58)
 
     def test_report_includes_prediction_distribution_and_confusion_matrix(self):
