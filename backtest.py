@@ -159,7 +159,7 @@ def _sigmoid(value):
 
 
 def _fit_logistic(matrix, labels):
-    feature_count = len(FEATURE_NAMES)
+    feature_count = len(matrix[0])
     weights = [0.0] * feature_count
     bias = 0.0
     count = len(labels)
@@ -360,10 +360,33 @@ def run_chronological_backtest(rows):
             ) if partition else 0.0,
         }
 
+    # Compare fixed feature subsets on identical rows with a market probability.
+    # The previously inspected holdout is exploratory, not a fresh final test.
+    feature_groups = {"xrp_only": (0, 1, 2, 3), "kalshi_only": (4, 5, 6)}
+    comparison = {}
+    for group, indices in feature_groups.items():
+        subset_train = [[vector[i] for i in indices] for vector in train_matrix]
+        fitted = _fit_logistic(subset_train, [row["label"] for row in train])
+        for name, matrix in (("validation", validation_matrix), ("test", test_matrix)):
+            scores = _predict([[vector[i] for i in indices] for vector in matrix], fitted)
+            comparison.setdefault(name, {})[group] = scores
+    for name in ("validation", "test"):
+        partition = partitions[name]
+        matched = [i for i, row in enumerate(partition) if row["market_probability"] is not None]
+        labels = [partition[i]["label"] for i in matched]
+        scores = comparison[name]
+        scores["combined"] = model_probabilities[name]
+        scores["market_baseline"] = [row["market_probability"] for row in partition]
+        results[name]["matched_model_comparison"] = {
+            group: _metrics(labels, [values[i] for i in matched])
+            for group, values in scores.items()
+        }
+
     test_model = results["test"]["logistic_model"]
     test_market = results["test"]["kalshi_midpoint_baseline"]
     model_beats_market_brier = (
         temporal_audit["status"] == "passed"
+        and test_model.get("count") == test_market.get("count")
         and test_model.get("brier_score") is not None
         and test_market.get("brier_score") is not None
         and test_model["brier_score"] < test_market["brier_score"]
@@ -385,6 +408,7 @@ def run_chronological_backtest(rows):
             "test_rows": len(test),
         },
         "results": results,
+        "comparison_is_exploratory": True,
         "test_logistic_brier_beats_kalshi_midpoint": model_beats_market_brier,
         "interpretation": (
             "Research-only comparison. The model is trained only on the oldest "
