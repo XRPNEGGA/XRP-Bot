@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 from market_analysis import get_market_snapshot
 from historical_collector import collect_historical_data
+from backtest import run_chronological_backtest
 
 logging.basicConfig(
     level=logging.INFO,
@@ -23,6 +24,7 @@ historical_lock = threading.Lock()
 historical_cache = []
 historical_last_collected = None
 historical_loading = False
+historical_backtest_report = None
 
 
 def _merge_and_trim_history(existing, new_rows):
@@ -84,7 +86,8 @@ def _history_quality_summary(rows):
 
 
 def historical_research_worker():
-    global historical_cache, historical_last_collected, historical_loading
+    global historical_cache, historical_last_collected
+    global historical_loading, historical_backtest_report
 
     logging.info(
         "Historical research starting: rebuilding %s days in memory.",
@@ -114,6 +117,7 @@ def historical_research_worker():
                 historical_loading = False
                 count = len(historical_cache)
                 quality = _history_quality_summary(historical_cache)
+                rows_for_backtest = list(historical_cache)
 
             logging.info(
                 "IN-MEMORY HISTORICAL RESEARCH READY: %s observations "
@@ -123,6 +127,20 @@ def historical_research_worker():
                 len(data)
             )
             logging.info("HISTORICAL CACHE QUALITY: %s", json.dumps(quality))
+
+            try:
+                backtest_report = run_chronological_backtest(rows_for_backtest)
+                with historical_lock:
+                    historical_backtest_report = backtest_report
+                logging.info(
+                    "HISTORICAL BACKTEST REPORT: %s",
+                    json.dumps(backtest_report, allow_nan=False)
+                )
+            except Exception:
+                logging.exception(
+                    "Historical backtest failed; collection remains available."
+                )
+
             time.sleep(HISTORICAL_REFRESH_SECONDS)
 
         except Exception:
@@ -161,6 +179,16 @@ def run_worker():
                 historical_count = len(historical_rows)
                 historical_date = historical_last_collected
                 loading = historical_loading
+                backtest = historical_backtest_report
+
+            backtest_test = (
+                backtest.get("results", {}).get("test", {})
+                if isinstance(backtest, dict) else {}
+            )
+            backtest_test_model = backtest_test.get("logistic_model", {})
+            backtest_test_market = backtest_test.get(
+                "kalshi_midpoint_baseline", {}
+            )
 
             report = {
                 "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -175,6 +203,9 @@ def run_worker():
                 "historical_last_collected": historical_date,
                 "historical_storage": "in_memory_rebuilt_on_restart",
                 **_history_quality_summary(historical_rows),
+                "backtest_status": backtest.get("status") if isinstance(backtest, dict) else None,
+                "backtest_test_model_brier": backtest_test_model.get("brier_score"),
+                "backtest_test_market_brier": backtest_test_market.get("brier_score"),
                 "probability_model_validated": False,
                 "live_trading_enabled": False
             }
