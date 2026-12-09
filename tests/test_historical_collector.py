@@ -79,5 +79,32 @@ class HistoricalFeatureTests(unittest.TestCase):
         self.assertIsNone(timestamp)
 
 
+    def test_kalshi_batches_respect_shared_range_response_budget(self):
+        from historical_collector import (
+            KALSHI_BATCH_CANDLE_BUDGET,
+            _batch_candle_budget,
+            _build_live_candle_batches,
+        )
+
+        markets = []
+        first_open = 1_800_000_000
+        for index in range(100):
+            open_ts = first_open + index * 900
+            markets.append({
+                "ticker": f"KXXRP15M-TEST-{index}",
+                "open_time": open_ts,
+                "close_time": open_ts + 900,
+            })
+
+        batches = _build_live_candle_batches(markets)
+        self.assertGreater(len(batches), 1)
+        self.assertEqual(sum(len(batch) for batch in batches), 100)
+        for batch in batches:
+            self.assertLessEqual(
+                _batch_candle_budget(batch),
+                KALSHI_BATCH_CANDLE_BUDGET,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
