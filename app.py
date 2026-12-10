@@ -151,18 +151,25 @@ def owner_account():
     lock_owner_account()
 
     st.markdown("""<style>
-    .stMainBlockContainer:has(.xrp-login-title) {max-width:430px!important;padding:24px!important;min-height:85dvh;display:flex;flex-direction:column;justify-content:center}
-    .xrp-login-title {text-align:center;color:#00CFFF;font-size:32px;font-weight:700;margin:0 0 24px}
-    [data-testid="stForm"] {padding:20px!important}
-    [data-testid="stForm"] {background:#151221!important;border:1px solid #303044!important;border-radius:16px!important;max-width:382px}
-    [data-testid="stForm"] [data-testid="stWidgetLabel"] p {color:#D0C5E5;font-weight:500}
-    [data-testid="stForm"] [data-baseweb="input"] {background:#0B0C12!important;border:1px solid #A78BFA!important;border-radius:8px!important;min-height:48px}
-    [data-testid="stForm"] input {background:#0B0C12!important;color:#D0C5E5!important}
+    [data-testid="stMainBlockContainer"]:has(.xrp-login-title), .stMainBlockContainer:has(.xrp-login-title) {
+      box-sizing:border-box!important;max-width:430px!important;width:100%!important;
+      min-height:100dvh!important;padding:24px!important;display:flex!important;
+      flex-direction:column!important;justify-content:center!important;margin-inline:auto!important;
+    }
+    [data-testid="stMain"]:has(.xrp-login-title) {background:#0D0E13!important}
+    .xrp-login-title {text-align:center;color:#00CFFF;font-size:clamp(27px,8vw,34px);font-weight:600;line-height:1.2;margin:0 0 12px}
+    [data-testid="stForm"] {box-sizing:border-box!important;width:100%!important;background:#151221!important;border:1px solid #303044!important;border-radius:16px!important;padding:16px!important}
+    [data-testid="stForm"] [data-testid="stWidgetLabel"] p {color:#D0C5E5!important;font-size:20px!important;font-weight:500!important}
+    [data-testid="stForm"] [data-baseweb="input"], [data-testid="stForm"] [data-baseweb="base-input"] {background:#0D0E13!important;box-shadow:none!important}
+    [data-testid="stForm"] [data-baseweb="input"] {border:1px solid #A78BFA!important;border-radius:8px!important;min-height:48px!important;overflow:hidden}
+    [data-testid="stForm"] [data-baseweb="input"]::before {content:"";display:block;flex:0 0 16px;width:16px;height:16px;margin-left:12px;background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A78BFA' stroke-width='2'%3E%3Crect x='5' y='10' width='14' height='11' rx='2'/%3E%3Cpath d='M8 10V7a4 4 0 0 1 8 0v3M12 14v3'/%3E%3C/svg%3E")}
+    [data-testid="stForm"] input {background:#0D0E13!important;color:#D0C5E5!important;font-size:18px!important}
     [data-testid="stForm"] input::placeholder {color:#A9A2BA!important}
-    [data-testid="stForm"] [data-baseweb="input"] button {color:#A78BFA!important;background:#0B0C12!important}
-    [data-testid="stFormSubmitButton"] button {width:100%;min-height:48px;border-radius:12px;font-size:16px;font-weight:600}
-    [data-testid="stForm"] [data-testid="stVerticalBlock"] {gap:12px}
-    .xrp-login-title {font-size:30px;margin-bottom:20px}
+    [data-testid="stForm"] [data-baseweb="input"] button, [data-testid="stForm"] [data-baseweb="input"] button svg {color:#A78BFA!important;background:#0D0E13!important;fill:currentColor}
+    [data-testid="stFormSubmitButton"], [data-testid="stFormSubmitButton"] > div {width:100%!important}
+    [data-testid="stFormSubmitButton"] button {width:100%!important;min-height:52px!important;border:1px solid #00CFFF!important;background:#151221!important;color:#00CFFF!important;border-radius:12px!important;font-weight:600!important}
+    [data-testid="stFormSubmitButton"] button p {font-size:20px!important}
+    [data-testid="stForm"] [data-testid="stVerticalBlock"] {gap:12px!important}
     </style><div class="xrp-login-title">Welcome back!</div>""", unsafe_allow_html=True)
 
     with st.form(
@@ -176,7 +183,7 @@ def owner_account():
         )
 
         submitted = st.form_submit_button(
-            "Login"
+            "Login", use_container_width=True
         )
 
         if submitted:
