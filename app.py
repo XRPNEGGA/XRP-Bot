@@ -111,7 +111,7 @@ def dashboard():
     if reply and reply["source"] == "real" and not is_owner:
         reply = None
     event=mobile(
-        snapshot=market_snapshot() if st.session_state.get("markets_visible") else None, paper=state, history_reply=reply,
+        snapshot=market_snapshot(), paper=state, history_reply=reply,
         can_view_kalshi_balance=is_owner, kalshi_balance_cents=private_kalshi_balance(is_owner),
         kalshi_portfolio=private_kalshi_portfolio(is_owner),
         control_error=st.session_state.pop("paper_control_error", False),
