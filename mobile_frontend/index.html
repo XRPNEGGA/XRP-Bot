@@ -807,7 +807,7 @@ set('marketContractDetails',' · '+(typeof threshold==='number'&&Number.isFinite
 refresh();setInterval(refresh,5000);setInterval(()=>{if(watched)renderContract()},1000);
 const PRICE_WINDOW=60000, PRICE_LIVE=2500;
 let liveVisible=false, priceSocket=null, pricePoll=null, priceRetry=null, priceDraw=null;
-let prices=[], provider='Coinbase', lastReceipt=0, openedAt=0, connected=false, retryCount=0, nextPrimary=0;
+let prices=[], provider='Coinbase', lastReceipt=0, openedAt=0, exchangeConnected=false, retryCount=0, nextPrimary=0;
 function parseExchangeTrades(name, raw, now=Date.now()){
  const rows=name==='Coinbase'?(raw.type==='match'&&raw.product_id==='XRP-USD'?[raw]:[]):
    (raw.channel==='trade'&&raw.type==='update'&&Array.isArray(raw.data)?raw.data.filter(x=>x.symbol==='XRP/USD'):[]);
@@ -826,9 +826,9 @@ function collectExchangeTrades(rows){
  if(priceDraw===null)priceDraw=requestAnimationFrame(()=>{priceDraw=null;paintPrice();});
 }
 function paintPrice(){
- const now=Date.now(),last=prices.at(-1),live=!!(connected&&last&&now-last.source<=PRICE_LIVE);
+ const now=Date.now(),last=prices.at(-1),live=!!(exchangeConnected&&last&&now-last.source<=PRICE_LIVE);
  const badge=document.getElementById('feedBadge');
- badge.textContent=live?'Connected':connected?(last?'Delayed':'Waiting for trades'):'Connecting';
+ badge.textContent=live?'Connected':exchangeConnected?(last?'Delayed':'Waiting for trades'):'Connecting';
  badge.dataset.live=String(live);
  set('chartStatus',provider+' · XRP/USD'+(last&&!live?' · Last trade '+new Date(last.source).toLocaleTimeString():''));
  set('price',last?'$'+last.value.toFixed(5):'—');
@@ -848,15 +848,15 @@ function paintPrice(){
 function openPrices(name=provider){
  if(!liveVisible||priceSocket)return;
  if(name!==provider){prices=[];lastReceipt=0;}
- provider=name;openedAt=Date.now();connected=false;paintPrice();
+ provider=name;openedAt=Date.now();exchangeConnected=false;paintPrice();
  let socket;
  try{socket=new WebSocket(name==='Coinbase'?'wss://ws-feed.exchange.coinbase.com':'wss://ws.kraken.com/v2');}
  catch{retryPrices();return;}
  priceSocket=socket;
- socket.onopen=()=>{if(priceSocket!==socket)return;connected=true;socket.send(JSON.stringify(name==='Coinbase'?{type:'subscribe',product_ids:['XRP-USD'],channels:['matches','heartbeat']}:{method:'subscribe',params:{channel:'trade',symbol:['XRP/USD'],snapshot:false}}));};
+ socket.onopen=()=>{if(priceSocket!==socket)return;exchangeConnected=true;socket.send(JSON.stringify(name==='Coinbase'?{type:'subscribe',product_ids:['XRP-USD'],channels:['matches','heartbeat']}:{method:'subscribe',params:{channel:'trade',symbol:['XRP/USD'],snapshot:false}}));};
  socket.onmessage=e=>{if(!liveVisible||priceSocket!==socket)return;try{const raw=JSON.parse(e.data);if(raw.type==='error'||raw.success===false){socket.close();return;}const rows=parseExchangeTrades(name,raw);if(rows.length){retryCount=0;collectExchangeTrades(rows);}}catch{}};
  socket.onerror=()=>socket.close();
- socket.onclose=()=>{if(priceSocket!==socket)return;priceSocket=null;connected=false;paintPrice();retryPrices();};
+ socket.onclose=()=>{if(priceSocket!==socket)return;priceSocket=null;exchangeConnected=false;paintPrice();retryPrices();};
 }
 function retryPrices(){
  if(!liveVisible||priceRetry!==null)return;
@@ -872,7 +872,7 @@ function setLiveVisibility(visible){
  if(liveVisible===visible)return;
  liveVisible=visible;
  if(visible){prices=prices.filter(p=>Date.now()-p.source<=PRICE_WINDOW);openPrices();pricePoll=setInterval(maintainPrices,500);}
- else{clearInterval(pricePoll);clearTimeout(priceRetry);if(priceDraw!==null)cancelAnimationFrame(priceDraw);pricePoll=priceRetry=priceDraw=null;const socket=priceSocket;priceSocket=null;if(socket)socket.close();connected=false;paintPrice();}
+ else{clearInterval(pricePoll);clearTimeout(priceRetry);if(priceDraw!==null)cancelAnimationFrame(priceDraw);pricePoll=priceRetry=priceDraw=null;const socket=priceSocket;priceSocket=null;if(socket)socket.close();exchangeConnected=false;paintPrice();}
 }
 window.addEventListener('pagehide',()=>{setLiveVisibility(false);marketsRequested=null;});
 window.addEventListener('pageshow',syncMarketView);
