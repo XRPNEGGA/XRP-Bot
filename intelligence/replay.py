@@ -30,7 +30,7 @@ def official_taker_fee_centicents(quantity, price, multiplier=Fraction(1)):
 TARGETS = (.25, .50, .75, .90, 1.)
 EDGE_GRID = (20, 14, 10, 6, 3, 0, -3, -8, -100)
 SESSION_MINUTES = (45, 60, 300, 720, 1440, 2880)
-EXIT_NAMES = ("legacy_exit_proxy", "fixed_net_target", "settle", "settlement_value", "buffered_value", "fitted_stopping")
+EXIT_NAMES = ("legacy_exit_proxy", "fixed_net_target", "settle", "settlement_value", "buffered_value", "fitted_stopping", "price_target", "adaptive_price")
 MIN_DURATION = 15
 
 
@@ -44,10 +44,14 @@ class Policy:
     limit: int = 10000
     cash: int = 10000
     trade: int = 500
+    entry_below: int = 80
+    price_target: int = 80
+    require_buffer: bool = False
 
     def __post_init__(self):
         if (self.entry not in ("first_signal","confirmation","no_trade") or self.exit not in EXIT_NAMES or
-                self.duration not in SESSION_MINUTES or not 0 < self.trade <= 500 or
+                self.duration not in SESSION_MINUTES or not 1 < self.entry_below <= 80 or
+                not 1 <= self.price_target <= 99 or not 0 < self.trade <= 500 or
                 not 0 < self.limit <= 10000 or not 0 < self.cash <= 10000):
             raise ValueError("Research amount or duration outside paper controls")
 
@@ -90,11 +94,14 @@ def offer(row, cap, policy, execution):
         if probability is None:
             continue
         price = ask+execution.adverse
-        if price>=80:
+        if price>=policy.entry_below:
             continue
         count = min(execution.depth(size), affordable_contracts(cap,price,execution.rate))
         if count:
-            edge = 100*probability-price-estimated_fee_cents(count,price,execution.rate)/count
+            buffer=row.get("buffer") if policy.require_buffer else 0
+            if buffer is None:
+                continue
+            edge = 100*max(0,probability-buffer)-price-estimated_fee_cents(count,price,execution.rate)/count
             if edge>=policy.edge:
                 candidates.append((edge,side,price,count,probability))
     return max(candidates,default=None)
@@ -119,6 +126,19 @@ def decision(row, position, policy, execution, continuation):
         return None
     if policy.exit=="legacy_exit_proxy":
         return exit_reason(price,position["price"],0,row["remaining"])
+    if policy.exit in ("price_target","adaptive_price"):
+        if price>=policy.price_target:
+            return "contract_price_target"
+        if policy.exit=="adaptive_price":
+            prediction=row.get("attainable_"+side.lower())
+            probability=side_probability(row,side,policy.probability)
+            net=count*price-estimated_fee_cents(count,price,execution.rate)
+            if net<=position["cost"]:
+                return None
+            if (prediction is not None and prediction<policy.price_target and price>=prediction-2 or
+                    probability is not None and probability<=position["probability"]-.10):
+                return "attainable_or_signal_weakened"
+        return None
     net = count*price-estimated_fee_cents(count,price,execution.rate)
     if policy.exit=="fixed_net_target":
         return "net_target" if net>=position["cost"]*1.25 else None
@@ -295,6 +315,7 @@ def run(contracts, points, policy, execution, *, continuation=None, diagnostics=
                 position = dict(market=market,ticker=ticker,session=session,side=pending["side"],
                                 quantity=count,price=price,cost=cost,entry_fee=fee,entry_time=now,
                                 signal_time=pending["time"],probability=pending["probability"],edge=pending["edge"],
+                                attainable_forecast=row.get("attainable_"+pending["side"].lower()),
                                 regime=row.get("regime"),entry_band=row["band"],delay=now-pending["time"],entry_reason=policy.entry)
                 counts["partial_entries"]+=count<pending["quantity"]
                 entered.add(ticker)
@@ -328,6 +349,7 @@ def run(contracts, points, policy, execution, *, continuation=None, diagnostics=
         entry = offer(row,budget,policy,execution)
         if not entry:
             previous_signal = None
+            counts["no_qualifying_signal_observations"] += 1
             continue
         edge,side,price,count,probability = entry
         if policy.entry=="confirmation":
@@ -347,7 +369,15 @@ def run(contracts, points, policy, execution, *, continuation=None, diagnostics=
     if pending:
         counts[pending["action"]+"_miss"]+=1
     metrics = summarize(contracts, trades, session_ids, profits, cash, seen, evaluated, entered, counts, position)
-    metrics.update(marked_observations=marked, observed_liquidation_drawdown=max(observed_drawdown,metrics["drawdown"]))
+    metrics.update(roi_initial=metrics["net"]/policy.cash,
+                   roi_entry_cost=metrics["net"]/sum(t["cost"] for t in trades) if trades else None,
+                   marked_observations=marked, observed_liquidation_drawdown=max(observed_drawdown,metrics["drawdown"]))
+    sold=[t for t in trades if t["exit_reason"]!="official_settlement" and t["attainable_forecast"] is not None]
+    metrics["price_forecast_vs_simulated_sales"] = dict(
+        count=len(sold),
+        mean_predicted_cents=sum(t["attainable_forecast"] for t in sold)/len(sold) if sold else None,
+        mean_sale_cents=sum(t["exit_price"] for t in sold)/len(sold) if sold else None,
+    )
     return dict(policy=asdict(policy), metrics=metrics, trades=trades, decisions=decisions)
 
 

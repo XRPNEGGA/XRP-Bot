@@ -124,7 +124,14 @@ def prediction_log(path, version, earliest):
             key=(row["ticker"],observed)
             if key in results:
                 raise ValueError("Duplicate logged forecast")
-            results[key] = {"frozen_prediction":p, "prediction_time":decision/1000}
+            values = {"frozen_prediction":p, "prediction_time":decision/1000}
+            for field, maximum in (("attainable_yes",99),("attainable_no",99),("buffer",1)):
+                if field in row:
+                    value=number(row[field])
+                    if value is None or not 0<=value<=maximum:
+                        raise ValueError("Invalid frozen experimental forecast")
+                    values[field]=value
+            results[key] = values
     return results
 
 
