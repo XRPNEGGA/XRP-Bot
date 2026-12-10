@@ -9,7 +9,7 @@ from demo_execution import paired_execution
 from demo_live import live_probabilities
 from demo_market import apply_settlement, apply_snapshot, timestamp
 from demo_store import engine_data, restore, save_json
-from portfolio import remember_equity
+from portfolio import remember_chart, remember_equity
 
 MARKET_SECONDS = 900
 PAPER_CEILING = 10000
@@ -43,7 +43,7 @@ class PaperExperiment:
             raise ValueError("Trade amount must fit the session limit and the $100 paper ceiling.")
         markets = minutes // 15
         required = budget * markets
-        available = min(limit, *(account.ledger.cash for account in self.accounts.values()))
+        available = min(limit, *(account.ledger.available for account in self.accounts.values()))
         if required > available:
             detail = " This exceeds the $100 paper ceiling." if required > PAPER_CEILING else ""
             raise ValueError(
@@ -98,6 +98,7 @@ class PaperExperiment:
         eligible_now = self.pending_or_running(now) and session["start"] <= now
         settled = {}
         for account in self.accounts.values():
+            remember_chart(account, snapshot, now)
             if account.position and now >= account.position["market_closes_at"]:
                 ticker = account.position["ticker"]
                 if ticker not in settled:

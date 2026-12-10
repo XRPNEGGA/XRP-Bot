@@ -6,7 +6,7 @@ from pathlib import Path
 from demo_engine import DemoEngine
 
 def engine_data(engine):
-    return dict(cash=engine.ledger.cash, spent=engine.ledger.spent, entries=engine.ledger.entries,
+    return dict(cash=engine.ledger.cash, spent=engine.ledger.spent, entries=engine.ledger.entries, reservations=engine.ledger.reservations,
                 equity_samples=engine.equity_samples, session_id=engine.session_id, position=engine.position, history=engine.history, service_config=engine.service_config, traded=sorted(engine.traded))
 
 
@@ -43,6 +43,7 @@ def restore(data):
             raise ValueError("Invalid saved ledger")
         setattr(engine.ledger,key,data[key])
     engine.ledger.entries=data["entries"]
+    engine.ledger.reservations=data.get("reservations", {})
     engine.position=data["position"]
     engine.equity_samples = data.get("equity_samples", [])
     engine.session_id = data.get("session_id", "initial")

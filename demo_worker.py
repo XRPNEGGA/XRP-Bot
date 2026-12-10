@@ -6,7 +6,7 @@ from demo_live import run_cycle
 from demo_execution import fetch_fill_book, simulate_fill
 from demo_market import apply_settlement, timestamp
 from demo_store import save
-from portfolio import remember_equity
+from portfolio import remember_chart, remember_equity
 from demo_model import PaperProbabilityModel
 from market_analysis import get_market_snapshot, KALSHI_BASE_URL
 
@@ -42,6 +42,7 @@ def run_paper(service, history_provider):
             snapshot["paper_depth"] = depth
             with service.lock:
                 e=service.engine
+                remember_chart(e, snapshot, time.time())
                 if e.position:
                     ticker=e.position["ticker"]
                     apply_settlement(e,settlement_market(ticker),now)

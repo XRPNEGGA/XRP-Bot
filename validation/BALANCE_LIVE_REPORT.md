@@ -1,5 +1,7 @@
 # Current Trade and Balance review
 
+This report describes the initial upgrade. See the [completion report](BALANCE_COMPLETION_REPORT.md) for subsequent changes.
+
 ## Root cause
 
 In the reviewed branch, Current Trade previously used only the baseline

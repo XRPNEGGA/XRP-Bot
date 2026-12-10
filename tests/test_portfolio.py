@@ -9,7 +9,7 @@ from demo_engine import DemoEngine
 from demo_service import PaperService
 from demo_store import engine_data, restore
 from kalshi_read import account_rows, ReadFailure
-from portfolio import paper_portfolio, remember_equity
+from portfolio import paper_portfolio, remember_chart, remember_equity
 
 
 class PortfolioTests(unittest.TestCase):
@@ -88,6 +88,50 @@ class PortfolioTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text()), engine_data(restarted.engine))
             restarted.control({"active": False})
             self.assertFalse(PaperService(path, token).engine.active)
+
+    def test_reservation_partial_fill_cancel_and_restart(self):
+        ledger = self.engine.ledger
+        ledger.reserve("pending", 500, 10, 500, 900)
+        self.assertEqual((ledger.cash, ledger.available, ledger.reserved, ledger.spent), (10000, 9500, 500, 0))
+        ledger.debit(180, 5, 500, 900, order_id="pending", quantity=4)
+        restarted = restore(json.loads(json.dumps(engine_data(self.engine))))
+        view = paper_portfolio(restarted, None, self.now)
+        self.assertEqual((view["cash"], view["reserved"], view["equity"]), (9500, 315, 9815))
+        self.assertEqual(view["pending"], [{"id": "pending", "amount": 315, "quantity": 6}])
+        self.assertEqual(restarted.ledger.release("pending"), 315)
+        self.assertEqual(restarted.ledger.release("pending"), 0)
+        self.assertEqual(restarted.ledger.available, 9815)
+        self.assertEqual(restarted.ledger.spent, 185)
+        with self.assertRaises(ValueError):
+            restarted.ledger.debit(100, 5, 500, 900, order_id="pending", quantity=1)
+
+    def test_partial_exits_conserve_cost_fees_and_cash(self):
+        self.open_position()
+        original = dict(self.engine.position)
+        self.engine.close(180, 4, "target", self.now+10, quantity=3)
+        partial, remaining = self.engine.history[0], self.engine.position
+        self.assertEqual(partial["cost"]+remaining["cost"], original["cost"])
+        self.assertEqual(partial["entry_fee"]+remaining["entry_fee"], original["entry_fee"])
+        restored = restore(json.loads(json.dumps(engine_data(self.engine))))
+        restored.settle("A", "NO", self.now+780)
+        view = paper_portfolio(restored, None, self.now+780)
+        self.assertEqual(view["cash"], 10000-original["cost"]+176)
+        self.assertEqual(sum(row["net"] for row in view["closed"]), view["cash"]-10000)
+        self.assertEqual(view["all"][-2]["quantity"], original["quantity"])
+        self.assertEqual(view["closed"][0]["net"], -remaining["cost"])
+        self.assertIsNone(restored.position)
+
+    def test_chart_replays_observed_quotes_after_restart_and_close(self):
+        self.open_position()
+        remember_chart(self.engine, self.feed(age=11), self.now)
+        remember_chart(self.engine, self.feed(), self.now)
+        remember_chart(self.engine, self.feed(), self.now)
+        restored = restore(json.loads(json.dumps(engine_data(self.engine))))
+        self.assertEqual(restored.position["chart"], [{"time": self.now*1000, "bid": 50, "ask": 52}])
+        restored.settle("A", "YES", self.now+780)
+        view = paper_portfolio(restored, None, self.now+780)
+        self.assertEqual(view["closed"][0]["chart"], self.engine.position["chart"])
+        self.assertEqual(view["closed"][0]["exit_price"], 100)
 
     @patch("kalshi_read.signed_get")
     def test_kalshi_pagination_projects_fields_and_detects_cursor_loop(self, get):

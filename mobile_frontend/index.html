@@ -8,7 +8,7 @@
 #stopComparison{margin-top:8px}.comparison-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .comparison-results dt{color:#a6b0c6;font-size:.82rem}.comparison-results dd{margin:2px 0 10px;font-weight:700}
 .portfolio-heading{display:flex;align-items:center;gap:10px;color:#35dbff}.portfolio-heading .wallet{margin-left:auto;color:#c89dff}.portfolio-heading button{border:0;background:none;color:#c89dff;padding:8px}
-.portfolio-equity{font-size:clamp(38px,11vw,55px);font-weight:800;color:#35dbff;margin-top:10px}.portfolio-strip{padding:14px 0;margin:16px 0;border-block:1px solid #30384c;color:#d7b8fc}.portfolio-breakdown b{font-size:20px}.filters{display:flex;gap:4px;margin:18px 0}.filters button{flex:1;min-width:0;background:#10131b;color:#bac4d5;border:1px solid #363447;border-radius:20px;padding:8px 1px}.filters [aria-pressed=true]{background:#211735;border-color:#be8df7;color:#76e8ff;box-shadow:0 0 8px #bd8df769}.portfolio-list{max-height:55vh;overflow:auto}.portfolio-empty{text-align:center;padding:26px 0}.gain{color:#36eba6}.loss{color:#ff7692}.portfolio-list summary{overflow-wrap:anywhere}.nav button{font-size:10px}.real-view .demo-only{display:none!important}
+.portfolio-equity{font-size:clamp(38px,11vw,55px);font-weight:800;color:#35dbff;margin-top:10px}.portfolio-strip{padding:14px 0;margin:16px 0;border-block:1px solid #30384c;color:#d7b8fc}.portfolio-breakdown b{font-size:20px}.filters{display:flex;gap:4px;margin:18px 0}.filters button{flex:1;min-width:0;background:#10131b;color:#bac4d5;border:1px solid #363447;border-radius:20px;padding:8px 1px}.filters [aria-pressed=true]{background:#211735;border-color:#be8df7;color:#76e8ff;box-shadow:0 0 8px #bd8df769}.portfolio-list{max-height:55vh;overflow:auto}.portfolio-empty{text-align:center;padding:26px 0}.gain{color:#36eba6}.loss{color:#ff7692}.portfolio-list summary{overflow-wrap:anywhere}.nav button{font-size:10px;color:#A78BFA}.nav button.active{color:#00CFFF;text-shadow:0 0 8px #00CFFF66}.real-view .demo-only{display:none!important}
 </style></head><body><main><header><svg class="logo" viewBox="0 0 48 48"><path d="M3 3L17 19Q24 25 31 19L45 3M3 45L17 29Q24 23 31 29L45 45" fill="none" stroke="currentColor" stroke-width="5"/></svg><div><strong>XRP Trading Bot</strong><small>Kalshi 15-Minute Markets</small></div><span class="badge" id="viewBadge">◆ Demo</span></header><div class="card split"><span id="balanceLabel">Virtual cash balance</span><strong id="balance">—</strong></div>
 <section class="screen" id="Control"><div class="heading"><span class="icon" data-icon="target"></span><div><h1>Bot Control</h1><p>Set your trade amount, spending limit,<br> and activate the bot.</p></div></div><div class="grid"><div class="card"><div class="label">◉ Trade Amount</div><div class="sub">Per Trade (USD)</div><div class="step"><button data-step="amount,-1">−</button><output id="amount">$5</output><button data-step="amount,1">+</button></div></div><div class="card"><div class="label" style="color:#e4baff">▣ Spending Limit</div><div class="sub">Per Session (USD)</div><div class="step"><button data-step="limit,-1">−</button><output id="limit">$5</output><button data-step="limit,1">+</button></div></div></div><div class="card split"><div><div class="label">◷ Next Contract (XRP)</div><p>XRP in 15 Minutes</p></div><div class="center"><small>Time Left</small><div class="clock" id="clock">—:—</div></div></div><div class="card"><h2>Outcome Probabilities</h2><div class="grid"><div class="prob yes">YES<b id="yes">—</b></div><div class="prob no">NO<b id="no">—</b></div></div><p class="muted">Market-implied probabilities</p></div><button class="activate" id="activate">▶ Activate Bot</button><p class="center muted" id="status">Demo monitoring only. No orders or worker control connected.</p><div class="card"><div class="row split"><span>Paper session spending</span><strong id="sessionSpent">—</strong></div><button class="activate" id="newSession" disabled>Start New Paper Session</button></div><div class="card" id="comparisonControls">
  <h2>Every Market comparison</h2>
@@ -56,11 +56,22 @@
  <button id="exportValuations" type="button">Export demo valuations</button>
  </details>
  <p class="muted" id="portfolioStatus" role="status"></p>
- <div id="portfolioRows" class="portfolio-list"></div>
+ <div id="portfolioRows" class="portfolio-list"></div><button id="morePortfolio" type="button" hidden>Show more</button>
 </section>
 </main><nav class="nav" aria-label="App navigation"></nav>
 <script>
-const icons={wallet:'<path d="M3 5h16v14H3zM15 10h7v5h-7z"/>',target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12L22 2"/>',home:'<path d="M2 11L12 2 22 11M5 10V22H10V15H14V22H19V10"/>',chart:'<path d="M3 21V13H7V21M10 21V8H14V21M17 21V3H21V21"/>',trophy:'<path d="M7 3H17V10Q17 16 12 16Q7 16 7 10ZM7 5H3V9Q3 13 8 13M17 5H21V9Q21 13 16 13M12 16V21M7 21H17"/>',layers:'<path d="M2 7L12 2 22 7 12 12ZM2 12L12 17 22 12M2 17L12 22 22 17"/>'};const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icons[k]+'</svg>';document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=svg(e.dataset.icon));const nav=document.querySelector('nav');for(const [name,k,label] of [['Control','home','Bot Control'],['Performance','trophy','Live Trading'],['Markets','chart','Market Comparison'],['Modes','layers','Modes'],['Balance','wallet','Balance']]){const b=document.createElement('button');b.innerHTML=svg(k)+label;b.className=name==='Control'?'active':'';b.onclick=()=>{document.querySelectorAll('.screen').forEach(s=>s.hidden=s.id!==name);nav.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));window.scrollTo(0,0)};nav.append(b)}
+const icons={scale:'<path d="M12 3v18m-5 0h10M4 7h16M4 7 1 14h6L4 7Zm16 0-3 7h6l-3-7Z"/><path d="M1 14a3 3 0 0 0 6 0m10 0a3 3 0 0 0 6 0"/>',wallet:'<path d="M3 5h16v14H3zM15 10h7v5h-7z"/>',target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12L22 2"/>',home:'<path d="M2 11L12 2 22 11M5 10V22H10V15H14V22H19V10"/>',chart:'<path d="M3 21V13H7V21M10 21V8H14V21M17 21V3H21V21"/>',trophy:'<path d="M7 3H17V10Q17 16 12 16Q7 16 7 10ZM7 5H3V9Q3 13 8 13M17 5H21V9Q21 13 16 13M12 16V21M7 21H17"/>',layers:'<path d="M2 7L12 2 22 7 12 12ZM2 12L12 17 22 12M2 17L12 22 22 17"/>'};const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icons[k]+'</svg>';document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=svg(e.dataset.icon));const nav=document.querySelector('nav');for(const [name,k,label] of [['Control','home','Bot Control'],['Performance','trophy','Live Trading'],['Markets','scale','Market Comparison'],['Modes','layers','Modes'],['Balance','wallet','Balance']]){const b=document.createElement('button');b.innerHTML=svg(k)+label;b.dataset.page=name;b.onclick=()=>showPage(name);nav.append(b)}
+function showPage(name){
+ document.querySelectorAll('.screen').forEach(s=>s.hidden=s.id!==name);
+ nav.querySelectorAll('button').forEach(b=>{
+  const current=b.dataset.page===name;
+  b.classList.toggle('active',current);
+  if(current)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+ });
+ window.scrollTo(0,0);
+}
+showPage('Control');
+
 let values={amount:5,limit:5},active=false,connected=false,pending=false;
 document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{if(active||pending||realView)return;const [k,d]=b.dataset.step.split(',');values[k]=Math.min(100,Math.max(1,values[k]+Number(d)));set(k,'$'+values[k]);renderComparison(latestPaper)});
 document.getElementById('activate').disabled=true;
@@ -82,7 +93,7 @@ document.getElementById('newSession').onclick=()=>{
  if(!connected||active||pending||realView||document.getElementById('newSession').disabled)return;
  if(window.confirm('Reset paper session spending? Your balance and trade history will be kept.'))sendControl({action:'new_session',spent});
 };
-let watched=null, latestPaper=null, tradeQuotes=[];
+let watched=null, latestPaper=null;
 function contractQuote(feed, trade, now){
  const time=feed?.fetched_at;
  if(!Number.isFinite(time)||time>now||now-time>15000)return null;
@@ -105,8 +116,8 @@ function renderContract(){
  button.hidden=realView||!(latestPaper?.live_trade?.positions?.length||latestPaper?.position);
  if(!watched)return;
  const live=latestPaper?.live_trade?.positions?.find(p=>p.ticker===watched.ticker&&p.strategy===watched.strategy)??(latestPaper?.position?.ticker===watched.ticker?latestPaper.position:null);
- const closed=latestPaper?.live_trade?.closed?.find(trade=>trade.ticker===watched.ticker&&trade.strategy===watched.strategy)??(!watched.strategy||watched.strategy==='Baseline'?latestPaper?.history?.find(trade=>trade.ticker===watched.ticker):null);
- const quote=closed?null:contractQuote(snapshot,watched,Date.now());
+ const closed=watched.historical?watched:latestPaper?.live_trade?.closed?.find(trade=>trade.ticker===watched.ticker&&trade.strategy===watched.strategy)??(!watched.strategy||watched.strategy==='Baseline'?latestPaper?.history?.find(trade=>trade.ticker===watched.ticker):null);
+ const quote=closed?null:live?.quote;
  const options={hour:'numeric',minute:'2-digit',second:'2-digit'};
  const observed=time=>new Date(time).toLocaleTimeString([],options);
  const cents=value=>Number.isFinite(value)?value.toFixed(1).replace(/\.0$/,'')+'¢':'—';
@@ -120,7 +131,7 @@ function renderContract(){
  set('watchBid',cents(quote?.bid));
  set('watchAsk',cents(quote?.ask));
  set('watchPnl',Number.isFinite(pnl)?(pnl<0?'−':pnl>0?'+':'')+'$'+(Math.abs(pnl)/100).toFixed(2):'—');
- const points=tradeQuotes;
+ const points=(closed?.chart??live?.chart??watched.chart??[]).filter(p=>Number.isFinite(p.time)&&Number.isFinite(p.bid)&&Number.isFinite(p.ask));
  const chart=document.getElementById('contractChart');
  set('watchStart',points.length?observed(points[0].time):'—');
  set('watchEnd',points.length?observed(points.at(-1).time):'—');
@@ -138,22 +149,12 @@ function renderContract(){
  const marks=guide(watched.entry,'Entry','#eff3ff')+guide(watched.target,'Target','#bd8df7')+guide(closed?.exit_price,'Exit','#36eba6');
  chart.innerHTML=paths?'<path d="M24 13H312 M24 75H312 M24 137H312" stroke="#343b59"/>'+
    '<g fill="#cbd1df" font-size="9"><text x="0" y="15">100¢</text><text x="0" y="78">50¢</text><text x="0" y="140">0¢</text></g>'+paths+marks:
-   '<text x="160" y="75" text-anchor="middle" fill="#cbd1df">Waiting for contract quotes</text>';
+   '<text x="160" y="75" text-anchor="middle" fill="#cbd1df">No recorded contract quotes</text>'+marks;
 }
-let quoteTicker=null;
 function updateContract(p){
  latestPaper=p;
  const positions=p?.live_trade?.positions||[];
- if(watched&&positions.length&&!positions.some(item=>item.ticker===watched.ticker&&item.strategy===watched.strategy))watched=positions[0];
- const position=watched??displayedPosition(p)??p?.position;
- if(position){
-  if(quoteTicker!==position.ticker){quoteTicker=position.ticker;tradeQuotes=[];}
-  const quote=contractQuote(snapshot,position,Date.now());
-  if(quote&&(!tradeQuotes.length||quote.time>tradeQuotes.at(-1).time)){
-   tradeQuotes.push(quote);
-   if(tradeQuotes.length>240)tradeQuotes.shift();
-  }
- }
+ if(watched&&!watched.historical&&positions.length&&!positions.some(item=>item.ticker===watched.ticker&&item.strategy===watched.strategy))watched=positions[0];
  renderContract();
 }
 document.getElementById('watchLive').onclick=()=>{
@@ -173,8 +174,8 @@ document.getElementById('closeWatch').onclick=()=>{
 };
 let realView=false, ownerBalance=false, kalshiBalance=null;
 function renderAccountMode(p){
- const cash=realView?(ownerBalance?kalshiBalance:null):(strategyControl.value==='baseline'?p?.cash:selectedPortfolio(p)?.cash);
- set('balance',Number.isFinite(cash)?'$'+(cash/100).toFixed(2):'—');
+ const cash=accountCash(p);
+ set('balance',displayMoney(cash));
  set('balanceLabel',realView?'Kalshi cash balance':'Virtual cash balance');
  set('viewBadge',realView?'◆ Real · View only':'◆ Demo');
  document.getElementById('viewDemo').setAttribute('aria-pressed',String(!realView));
@@ -199,8 +200,12 @@ function setBalanceView(real){
 }
 document.getElementById('viewDemo').onclick=()=>setBalanceView(false);
 document.getElementById('viewReal').onclick=()=>setBalanceView(true);
-let portfolioFilter='closed', amountsHidden=false, kalshiPortfolio=null, exportRows=[];
+let portfolioFilter='closed', amountsHidden=false, kalshiPortfolio=null, exportRows=[], historyLimit=50;
 const strategyControl=document.getElementById('primaryStrategy');
+function accountCash(p){
+ if(realView)return ownerBalance&&Number.isFinite(kalshiBalance)?kalshiBalance:null;
+ return selectedPortfolio(p)?.cash??(strategyControl.value==='baseline'?p?.cash:null);
+}
 function selectedPortfolio(p){
  return strategyControl.value==='baseline'?p?.portfolio:p?.strategy_portfolios?.[strategyControl.value];
 }
@@ -225,9 +230,8 @@ function recordTime(r){
 function renderPortfolio(p){
  const account=realView?(ownerBalance?kalshiPortfolio:null):selectedPortfolio(p);
  const ready=!!account&&(!realView||account.status==='connected');
- let equity=account?.equity,cash=account?.cash,positions=account?.positions;
+ let equity=account?.equity,cash=accountCash(p),positions=account?.positions;
  if(realView&&ready){
-   cash=Number.isFinite(kalshiBalance)?kalshiBalance:fixedDollars(account.balance_dollars)??cash;
    equity=fixedDollars(account.portfolio_value_dollars)??account.reported_value;
    positions=null;
  }
@@ -267,7 +271,9 @@ function renderPortfolio(p){
  exportRows=exportRows.filter(fits).sort((a,b)=>(oldest?1:-1)*((recordTime(a)||0)-(recordTime(b)||0)));
  document.getElementById('exportValuations').disabled=amountsHidden||realView||!account?.valuations?.length;
  document.getElementById('exportPortfolio').disabled=amountsHidden||!exportRows.length;
- for(const row of exportRows){
+ const more=document.getElementById('morePortfolio');
+ more.hidden=exportRows.length<=historyLimit;
+ for(const row of exportRows.slice(0,historyLimit)){
    const card=document.createElement('details');card.className='card';
    card.dataset.key=[realView,account.strategy,portfolioFilter,row.id??row.fill_id??row.order_id??row.ticker,row.source,recordTime(row)].join('/');
    card.open=openCards.has(card.dataset.key);
@@ -285,6 +291,17 @@ function renderPortfolio(p){
    financial('YES price',fixedDollars(row.yes_price_dollars));financial('NO price',fixedDollars(row.no_price_dollars));
    const quantity=row.quantity??row.position_fp??row.remaining_count_fp??row.count_fp;
    if(quantity!=null)add('Contracts',quantity);
+   financial('Reserved',row.amount);
+   if(!realView&&portfolioFilter==='closed'&&row.chart?.length){
+     const button=document.createElement('button');
+     button.type='button';button.textContent='View position chart';button.onclick=()=>{
+       watched={...row,historical:true};
+       showPage('Performance');
+       const view=document.getElementById('contractView');view.hidden=false;
+       renderContract();view.scrollIntoView({block:'start'});
+     };
+     card.append(button);
+   }
    list.append(card);
  }
  if(ready&&!partial&&!exportRows.length){
@@ -295,7 +312,7 @@ function renderPortfolio(p){
  list.scrollTop=scrollTop;
 }
 document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{
- portfolioFilter=b.dataset.filter;
+ portfolioFilter=b.dataset.filter;historyLimit=50;
  document.querySelectorAll('[data-filter]').forEach(option=>option.setAttribute('aria-pressed',String(option===b)));
  renderPortfolio(latestPaper);
 });
@@ -303,12 +320,14 @@ document.getElementById('hideBalance').onclick=e=>{
  amountsHidden=!amountsHidden;
  e.currentTarget.setAttribute('aria-pressed',String(amountsHidden));
  e.currentTarget.setAttribute('aria-label',amountsHidden?'Show financial amounts':'Hide financial amounts');
+ renderAccountMode(latestPaper);
  renderPortfolio(latestPaper);
 };
-for(const id of ['portfolioType','portfolioSort'])document.getElementById(id).onchange=()=>renderPortfolio(latestPaper);
+for(const id of ['portfolioType','portfolioSort'])document.getElementById(id).onchange=()=>{historyLimit=50;renderPortfolio(latestPaper);};
+document.getElementById('morePortfolio').onclick=()=>{historyLimit+=50;renderPortfolio(latestPaper);};
 function downloadPortfolio(rows,name){
  if(amountsHidden||!rows?.length)return;
- const columns=[...new Set(rows.flatMap(r=>Object.keys(r)))].filter(key=>!['executable_candidates'].includes(key));
+ const columns=[...new Set(rows.flatMap(r=>Object.keys(r)))].filter(key=>!['executable_candidates','chart'].includes(key));
  const csv=value=>{
    const raw=String(value??'');
    const safe=typeof value==='number'?raw:raw.replace(/^[\s]*[=+@\-]/,m=>"'"+m);
@@ -462,8 +481,8 @@ function renderPaper(p){
       'Fee '+money(live.entry_fee),'Liquidation estimate '+money(live.liquidation),'Unrealized '+signed(live.unrealized),
       'Market time '+(live.quote.remaining??'—')+'s', 'Last quote '+(live.quote.observation?new Date(live.quote.observation*1000).toLocaleTimeString():'unavailable'),
       'Entry '+(live.entry_observed_at?new Date(live.entry_observed_at*1000).toLocaleString():'unavailable'),
-      'YES model '+(Number.isFinite(live.current_yes)?(100*live.current_yes).toFixed(1)+'%':'unavailable'),
-      live.indicative_exit?'Exit signal '+live.indicative_exit:live.quote.status].join(' · '));
+      'Raw YES model (uncalibrated) '+(Number.isFinite(live.current_yes)?(100*live.current_yes).toFixed(1)+'%':'unavailable'),
+      live.indicative_exit?'Exit signal '+live.indicative_exit:live.quote.status,'Calibrated uncertainty and market regime unavailable'].join(' · '));
  }else if(signal){
    set('position',(p.live_trade.active?'Monitoring · ':'Paper inactive · ')+(signal.ticker??signal.status)+' · No open paper position');
    set('liveDecision',signal.ticker?signal.status+' · '+signal.remaining+'s remaining · YES bid '+(signal.bid??'—')+'¢ · Ask '+(signal.ask??'—')+'¢ · NO ask '+(signal.no_ask??'—')+'¢ · Threshold '+(signal.threshold??'unavailable')+

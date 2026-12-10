@@ -226,3 +226,6 @@ ledgers. It does not require Kalshi Demo cash, a transfer, or a new volume.
 
 See the [Current Trade and Balance review](validation/BALANCE_LIVE_REPORT.md)
 for accounting, synchronization and verification details.
+
+See the [Balance completion report](validation/BALANCE_COMPLETION_REPORT.md)
+for chart retention, mobile captures, and the owner-only Kalshi verification procedure.

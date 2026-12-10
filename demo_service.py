@@ -57,7 +57,7 @@ class PaperService:
                     quantity = position["quantity"]
                     unrealized = quantity * bid - estimated_fee_cents(quantity, bid) - position["cost"]
             return dict(realized_pnl=realized, unrealized_pnl=unrealized, position_bid=bid,
-                        cash=e.ledger.cash,spent=e.ledger.spent,active=e.active,
+                        cash=e.ledger.available,spent=e.ledger.spent,active=e.active,
                         position=e.position,history=list(e.history),budget=self.budget,
                         limit=self.limit,real_mode_locked=True,kalshi_account_status=self.kalshi_account_status,
                         portfolio=paper_portfolio(e, self.snapshot, time.time()),
@@ -68,7 +68,7 @@ class PaperService:
                         },
                         live_trade=live_trade(e, self.experiment, self.snapshot, time.time()),
                         comparison=self.experiment.report(), comparison_available=min(
-                            account.ledger.cash for account in self.experiment.accounts.values()
+                            account.ledger.available for account in self.experiment.accounts.values()
                         ))
 
     def account_balance(self):

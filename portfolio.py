@@ -48,6 +48,22 @@ def executable_bid(p, snapshot, now):
     return None
 
 
+def remember_chart(engine, snapshot, now):
+    position = engine.position
+    if not position:
+        return
+    quote = market_view(snapshot, now, position["ticker"], position["side"])
+    observed, bid, ask = (quote.get(key) for key in ("observation", "bid", "ask"))
+    if observed is None or bid is None or ask is None or observed < (position.get("entry_observed_at") or 0):
+        return
+    point = dict(time=round(observed*1000), bid=bid, ask=ask)
+    series = position.setdefault("chart", [])
+    if not series or point["time"]-series[-1]["time"] >= 10000:
+        series.append(point)
+        if len(series) > 96:
+            del series[1]
+
+
 def remember_equity(engine, snapshot, now):
     samples = engine.equity_samples
     if samples and now < samples[-1][0] + 300:
@@ -70,11 +86,23 @@ def paper_portfolio(engine, snapshot, now, strategy="Baseline"):
     if cash == 10000:
         events[0].update(type="initialization", net_cash=cash)
     trades = [*engine.history, *([engine.position] if engine.position else [])]
+    purchases = {}
+    for trade in trades:
+        ticker = trade["ticker"]
+        if ticker not in purchases:
+            purchases[ticker] = dict(trade)
+        else:
+            purchases[ticker]["quantity"] += trade["quantity"]
+    purchases = list(purchases.values())
+    closed = iter(engine.history)
     index = -1
     for sequence, (kind, gross, fee) in enumerate(ledger.entries):
         if kind == "debit":
             index += 1
-        trade = trades[index] if 0 <= index < len(trades) else {}
+        if kind == "credit":
+            trade = next(closed, {})
+        else:
+            trade = purchases[index] if 0 <= index < len(purchases) else {}
         net = gross-fee if kind == "credit" else -gross-fee
         events.append(dict(id=str(sequence + 1), trade_id=trade.get("ticker"),
                            type=("purchase" if kind == "debit" else trade.get("reason", "credit")),
@@ -83,9 +111,9 @@ def paper_portfolio(engine, snapshot, now, strategy="Baseline"):
                            price=trade.get("entry" if kind == "debit" else "exit_price"), strategy=strategy,
                            gross=gross, fee=fee, net_cash=net, balance_before=cash, balance_after=cash+net))
         cash += net
-    return dict(as_of=now, strategy=strategy, session_id=engine.session_id, equity=equity, positions=value, cash=ledger.cash, credit=0, change=change,
+    return dict(as_of=now, strategy=strategy, session_id=engine.session_id, equity=equity, positions=value, cash=ledger.available, reserved=ledger.reserved, credit=0, change=change,
                 change_percent=100*change/reference if change is not None and reference else None,
-                open=[engine.position] if engine.position else [], pending=[],
+                open=[engine.position] if engine.position else [], pending=[dict(id=key, **order) for key, order in ledger.reservations.items()],
                 closed=list(reversed(engine.history)), all=list(reversed(events)),
                 valuations=[dict(timestamp=t, equity=e) for t, e in engine.equity_samples])
 

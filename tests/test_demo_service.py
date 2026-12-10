@@ -26,6 +26,21 @@ class ServiceTests(unittest.TestCase):
     def test_unauthorized(self):
         self.assertEqual(requests.get(self.url+"/state",timeout=3).status_code,401)
         self.assertEqual(requests.post(self.url+"/control",json={"active":True},timeout=3).status_code,401)
+    def test_private_portfolio_is_bearer_only_fresh_and_get_only(self):
+        path = self.url + "/kalshi-portfolio"
+        fixture = {"status": "connected", "as_of": 1800000000, "cash": 8321, "sources": {}}
+        self.service.kalshi_portfolio = fixture
+        self.service.kalshi_account_status = "connected"
+        self.assertEqual(requests.get(path, timeout=3).status_code, 401)
+        with patch("demo_service.time.time", return_value=1800000000):
+            result = requests.get(path, headers=self.headers, timeout=3)
+            self.assertEqual(result.json(), fixture)
+            self.assertEqual(result.headers["Cache-Control"], "no-store")
+            self.assertNotIn("sources", self.service.state())
+            self.assertEqual(requests.post(path, headers=self.headers, timeout=3).status_code, 404)
+        with patch("demo_service.time.time", return_value=1800000181):
+            self.assertEqual(requests.get(path, headers=self.headers, timeout=3).json(), {"status": "unavailable"})
+
     def test_state(self):
         r=requests.get(self.url+"/state",headers=self.headers,timeout=3)
         self.assertEqual(r.status_code,200)
