@@ -85,26 +85,40 @@ def side_probability(row, side, field):
     return (probability if side=="YES" else 1-probability) if probability is not None else None
 
 
+def assess_offer(row, side, level, cap, policy, execution):
+    """Return the production research gate and diagnostics for this side."""
+    bid, ask, size = level
+    if not 0 <= bid <= ask < 80 or ask < 1 or ask-bid > 5:
+        return "quote_or_spread", None
+    depth = execution.depth(size)
+    if depth < 1:
+        return "depth", None
+    probability = side_probability(row, side, policy.probability)
+    if probability is None:
+        return "missing_prediction", None
+    price = ask + execution.adverse
+    if price >= policy.entry_below:
+        return "entry_cap", None
+    count = min(depth, affordable_contracts(cap, price, execution.rate))
+    if not count:
+        return "budget", None
+    buffer = row.get("buffer") if policy.require_buffer else 0
+    fee = estimated_fee_cents(count, price, execution.rate)/count
+    raw_edge = 100*probability-price-fee
+    edge = None if buffer is None else 100*max(0, probability-buffer)-price-fee
+    metrics = (edge, side, price, count, probability, raw_edge, buffer)
+    if buffer is None:
+        return "missing_buffer", metrics
+    return ("accepted" if edge >= policy.edge else "insufficient_edge"), metrics
+
+
 def offer(row, cap, policy, execution):
     candidates = []
-    for side, (bid,ask,size) in (row.get("top") or {}).items():
-        if not 0 <= bid <= ask < 80 or ask<1 or ask-bid>5 or execution.depth(size)<1:
-            continue
-        probability = side_probability(row,side,policy.probability)
-        if probability is None:
-            continue
-        price = ask+execution.adverse
-        if price>=policy.entry_below:
-            continue
-        count = min(execution.depth(size), affordable_contracts(cap,price,execution.rate))
-        if count:
-            buffer=row.get("buffer") if policy.require_buffer else 0
-            if buffer is None:
-                continue
-            edge = 100*max(0,probability-buffer)-price-estimated_fee_cents(count,price,execution.rate)/count
-            if edge>=policy.edge:
-                candidates.append((edge,side,price,count,probability))
-    return max(candidates,default=None)
+    for side, level in (row.get("top") or {}).items():
+        reason, details = assess_offer(row, side, level, cap, policy, execution)
+        if reason == "accepted":
+            candidates.append(details[:5])
+    return max(candidates, default=None)
 
 
 def valuation(row, side, execution):
