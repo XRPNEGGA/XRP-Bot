@@ -333,6 +333,7 @@ class PaperService:
         old_session_id=self.engine.session_id
         phase=(old or {}).get("window", {}).get("phase")
         previous_active=self.engine.active
+        previous_spent=self.engine.ledger.spent
         if action=="activate_session":
             if previous_active or phase in ("initializing","ready","active") or self.engine.position:
                 raise ValueError("Baseline session or position already exists")
@@ -340,10 +341,11 @@ class PaperService:
             budget,limit=body.get("budget"),body.get("limit")
             ledger=self.engine.ledger
             if (type(budget) is not int or type(limit) is not int or not 0<budget<=limit<=10000 or
-                    min(budget,limit-ledger.spent-ledger.reserved,ledger.available)<2):
+                    ledger.reserved or min(budget,limit,ledger.available)<2):
                 raise ValueError("Check paper trade amount, spending limit and available cash")
             new=dict(active=False,budget=budget,limit=limit,window=window)
             self.engine.session_id=window["authorization_id"]
+            ledger.spent=0
             reserved=None
         else:
             if not old or phase not in ("initializing","ready","active"):
@@ -358,6 +360,7 @@ class PaperService:
             self.engine.active=previous_active
             self.engine.service_config=old
             self.engine.session_id=old_session_id
+            self.engine.ledger.spent=previous_spent
             if reserved is not None:
                 self.engine.ledger.restore_reservations(reserved)
             raise
