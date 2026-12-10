@@ -21,7 +21,9 @@ class DashboardTests(unittest.TestCase):
 
     def test_paper_pnl_renders_signed_values_and_unavailable_open_mark(self):
         html = Path("mobile_frontend/index.html").read_text()
-        self.assertLess(html.index('id="chart"'), html.index('id="chartPnl"'))
+        self.assertLess(html.index('id="chart"'), html.index('id="marketQuote"'))
+        self.assertLess(html.index('Current Trade (Live)'), html.index('id="chartPnl"'))
+        self.assertLess(html.index('id="chartPnl"'), html.index('Trade Activity (Live)'))
         script = html[html.index("function renderPaper("):html.index("const set=")]
         harness = """
 const assert = require('node:assert/strict');
@@ -58,19 +60,19 @@ assert.throws(() => binanceCloses(candles, 59999), /stale/);
 """
         subprocess.run(["node"], input=script + harness, text=True, check=True)
 
-    def test_four_pages_keep_modes_and_paper_performance(self):
+    def test_five_pages_keep_modes_and_paper_performance(self):
         html = Path("mobile_frontend/index.html").read_text()
         sections = dict(re.findall(r'<section class="screen" id="([^"]+)"[^>]*>(.*?)</section>', html, re.S))
-        self.assertEqual(set(sections), {"Control", "Performance", "Markets", "Modes"})
-        self.assertIn("<h1>Bot Control</h1>", sections["Control"])
+        self.assertEqual(set(sections), {"Control", "Performance", "Markets", "Modes", "Balance"})
+        self.assertIn("<h1>Control</h1>", sections["Control"])
         self.assertIn("Demo Mode", sections["Modes"])
         self.assertIn("Real-money trading is disabled", sections["Modes"])
         self.assertIn('id="newSession"', sections["Control"])
-        self.assertIn("<h1>Live Trading</h1>", sections["Performance"])
+        self.assertIn("<h1>Performance</h1>", sections["Performance"])
         self.assertIn('id="chartPnl"', sections["Performance"])
         self.assertIn('id="history"', sections["Performance"])
-        self.assertIn("<h1>Market Comparison</h1>", sections["Markets"])
-        self.assertIn('id="comparisonPrice"', sections["Markets"])
+        self.assertIn("<h1>Markets <small>(View Only)</small></h1>", sections["Markets"])
+        self.assertIn('id="price"', sections["Markets"])
         self.assertIn('id="marketQuote"', sections["Markets"])
 
     def test_watch_live_uses_only_the_matching_fresh_contract_quotes(self):

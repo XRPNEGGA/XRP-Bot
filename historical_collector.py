@@ -1,6 +1,7 @@
 import logging
 import math
 import time
+from contextvars import ContextVar
 from bisect import bisect_right
 from datetime import datetime, timezone
 
@@ -22,6 +23,18 @@ MIN_BINANCE_COVERAGE = 0.90
 TIMEOUT = 20
 
 session = requests.Session()
+history_stop = ContextVar("history_stop", default=None)
+
+
+class CollectionCancelled(Exception):
+    pass
+
+
+def check_history_stop():
+    stop = history_stop.get()
+    if stop is not None and stop.is_set():
+        raise CollectionCancelled
+    return stop
 
 
 def to_timestamp(value):
@@ -43,6 +56,7 @@ def to_timestamp(value):
 def _get_json(url, params=None):
     """GET with bounded retries for rate limits and temporary server errors."""
     for attempt in range(4):
+        stop = check_history_stop()
         response = session.get(url, params=params, timeout=TIMEOUT)
         if response.status_code == 429 or response.status_code >= 500:
             if attempt == 3:
@@ -57,7 +71,10 @@ def _get_json(url, params=None):
                 response.status_code,
                 delay
             )
-            time.sleep(delay)
+            if stop is None:
+                time.sleep(delay)
+            elif stop.wait(delay):
+                raise CollectionCancelled
             continue
         response.raise_for_status()
         return response.json()
@@ -444,6 +461,7 @@ def collect_historical_data(lookback_days=LOOKBACK_DAYS):
     stale_kalshi = 0
 
     for market in markets:
+        check_history_stop()
         ticker = market.get("ticker")
         open_ts = to_timestamp(market.get("open_time"))
         close_ts = to_timestamp(market.get("close_time"))
