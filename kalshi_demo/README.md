@@ -57,11 +57,13 @@ between indexes.
 
 ### Fund the Demo XRP index for the order test
 
-For a manually requested run, set the CMD override to `fund-order-test`.
-If XRP exchange index 2 has less than 2¢ available and Demo index 0 has
-at least $1, this command requests a single $1.00 virtual transfer from
-index 0 to index 2 within the same Demo Predictions account. It uses a
-fixed transfer ID to handle repeated submissions without creating another
-transfer for this test. It waits to observe the XRP balance before
-attempting the one-contract order test. If XRP already has enough virtual
-cash, it skips the transfer. No transfer or order is sent to production.
+For the manual test, use `fund-order-test --session-limit 5.00` as the CMD
+override, replacing 5.00 with the Session Limit you chose in Bot Control.
+This isolated job does not read app settings directly. It requires a specified
+amount and moves only the shortfall between existing XRP virtual cash and that
+amount, from Demo index 0 to Demo index 2. The transfer ID is fixed for this test
+so a retry does not replenish spending. If the experiment already has enough
+virtual cash it skips the transfer. The order still exercises one 1¢ virtual
+contract, and requires at least 2¢ including fee headroom. This is a one-order
+integration check and does not run a multi-order session ledger. No transfer or
+order is sent to production.

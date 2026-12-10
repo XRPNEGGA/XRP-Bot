@@ -55,7 +55,7 @@ def demo_request(key_id, key, method, path, *, expected=200, params=None, body=N
     return data
 
 
-def run_order_test(key_id, key_file, *, diagnose=False, fund=False):
+def run_order_test(key_id, key_file, *, diagnose=False, session_cents=None):
     if not key_id or not key_file:
         print("Kalshi Demo order test failed: missing demo credentials.")
         return 1
@@ -71,7 +71,7 @@ def run_order_test(key_id, key_file, *, diagnose=False, fund=False):
             state = "available" if balance >= 2 else "below 2¢"
             print(f"Kalshi Demo diagnostic: {ticker}, exchange index {exchange_index}, virtual cash {state}. No order sent.")
             return 0
-        result = test_order_lifecycle(key_id, key, fund=fund)
+        result = test_order_lifecycle(key_id, key, session_cents=session_cents)
     except DemoTestError as exc:
         print(f"Kalshi Demo order test failed: {exc}.")
         return 1
@@ -119,11 +119,12 @@ def shard_balance(key_id, key, exchange_index, *, allow_missing=False):
     return balance
 
 
-def fund_xrp_index(key_id, key, exchange_index):
+def fund_xrp_index(key_id, key, exchange_index, balance, session_cents):
     if exchange_index != 2:
         raise DemoTestError("funding is limited to Demo XRP exchange index 2")
-    if shard_balance(key_id, key, 0) < 100:
-        raise DemoTestError("default Demo index has less than $1 of virtual cash")
+    shortfall = session_cents - max(0, balance)
+    if shard_balance(key_id, key, 0) < shortfall:
+        raise DemoTestError("default Demo index cannot cover the configured session shortfall; no order sent")
     try:
         result = demo_request(key_id, key, "POST", TRANSFER_PATH, body={
             "client_transfer_id": DEMO_XRP_FUNDING_ID,
@@ -131,7 +132,7 @@ def fund_xrp_index(key_id, key, exchange_index):
             "destination": "event_contract",
             "source_exchange_shard": 0,
             "destination_exchange_shard": exchange_index,
-            "amount": 10000,
+            "amount": shortfall * 100,
         })
     except DemoHTTPError as exc:
         # A prior accepted request with this ID is never replaced with a new ID.
@@ -141,22 +142,24 @@ def fund_xrp_index(key_id, key, exchange_index):
     else:
         if not isinstance(result.get("transfer_id"), str) or not result["transfer_id"]:
             raise DemoTestError("virtual funding receipt missing; no order sent")
-        print("Kalshi accepted the $1 virtual transfer; waiting for XRP balance.", flush=True)
+        print(f"Kalshi accepted a {shortfall}¢ virtual transfer; waiting for the configured XRP balance.", flush=True)
     for _ in range(8):
         time.sleep(2)
-        if shard_balance(key_id, key, exchange_index, allow_missing=True) >= 2:
+        if shard_balance(key_id, key, exchange_index, allow_missing=True) >= session_cents:
             return
     raise DemoTestError("XRP virtual balance has not updated yet; no order sent")
 
 
-def test_order_lifecycle(key_id, key, *, fund=False):
+def test_order_lifecycle(key_id, key, *, session_cents=None):
+    if session_cents is not None and (type(session_cents) is not int or not 2 <= session_cents <= 10000):
+        raise DemoTestError("invalid Demo session limit")
     ticker, exchange_index = select_market()
-    balance = (shard_balance(key_id, key, exchange_index, allow_missing=True)
-               if fund else shard_balance(key_id, key, exchange_index))
-    if balance < 2:
-        if not fund:
+    balance = shard_balance(key_id, key, exchange_index, allow_missing=session_cents is not None)
+    required = session_cents if session_cents is not None else 2
+    if balance < required:
+        if session_cents is None:
             raise DemoTestError(f"virtual balance below 2¢ on exchange index {exchange_index}; no order sent")
-        fund_xrp_index(key_id, key, exchange_index)
+        fund_xrp_index(key_id, key, exchange_index, balance, session_cents)
         ticker, current_index = select_market()
         if current_index != exchange_index:
             raise DemoTestError("XRP index changed during funding; no order sent")

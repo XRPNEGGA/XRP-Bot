@@ -66,13 +66,13 @@ class KalshiDemoOrderTests(TestCase):
 
     @patch("kalshi_demo.orders.time.sleep")
     @patch("kalshi_demo.orders.demo_request")
-    def test_opt_in_moves_one_virtual_dollar_and_checks_balance_before_order(self, request, sleep):
+    def test_opt_in_moves_only_session_shortfall_and_checks_balance_before_order(self, request, sleep):
         request.side_effect = [
-            self.market, {"balance": 0}, {"balance": 10000}, {"transfer_id": "fund-1"},
-            {"balance": 0}, {"balance": 100}, self.market,
+            self.market, {"balance": 25}, {"balance": 10000}, {"transfer_id": "fund-1"},
+            {"balance": 100}, {"balance": 125}, self.market,
             self.accepted, {"order_id": "demo-123"}, self.final(status="canceled", filled="0.00"),
         ]
-        self.assertEqual(execute_demo_test("fixture", object(), fund=True)["status"], "cancel confirmed")
+        self.assertEqual(execute_demo_test("fixture", object(), session_cents=125)["status"], "cancel confirmed")
         writes = [call for call in request.call_args_list if call.args[2] == "POST"]
         self.assertEqual(len(writes), 2)
         transfer = writes[0].kwargs["body"]
@@ -88,6 +88,6 @@ class KalshiDemoOrderTests(TestCase):
         request.side_effect = [self.market, {"balance": 0}, {"balance": 10000},
                                {"transfer_id": "fund-1"}] + [{"balance": 0}] * 8
         with self.assertRaisesRegex(DemoTestError, "no order sent"):
-            execute_demo_test("fixture", object(), fund=True)
+            execute_demo_test("fixture", object(), session_cents=125)
         self.assertEqual([call.args[3] for call in request.call_args_list if call.args[2] == "POST"],
                          ["/portfolio/intra_exchange_instance_transfer"])

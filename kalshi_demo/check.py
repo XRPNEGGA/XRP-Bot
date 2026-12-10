@@ -68,12 +68,23 @@ def check(key_id, key_file):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", nargs="?", choices=("check", "order-test", "order-diagnose", "fund-order-test"), default="check")
+    parser.add_argument("--session-limit", metavar="DOLLARS", help="Bot Control session limit for this one-off Demo test")
     options = parser.parse_args()
+    session_cents = None
+    if options.command == "fund-order-test":
+        import re
+        amount = options.session_limit
+        if amount is None or not re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,2})?", amount):
+            parser.error("fund-order-test requires --session-limit in dollars, for example 5.00")
+        dollars, _, cents = amount.partition(".")
+        session_cents = int(dollars) * 100 + int(cents.ljust(2, "0"))
+        if not 2 <= session_cents <= 10000:
+            parser.error("Choose a Demo session limit from $0.02 to $100.00")
     key_id, key_file = os.getenv("KALSHI_DEMO_KEY_ID"), os.getenv("KALSHI_DEMO_KEY_FILE")
     if options.command in ("order-test", "order-diagnose", "fund-order-test"):
         from kalshi_demo.orders import run_order_test
         return run_order_test(
-            key_id, key_file, diagnose=options.command == "order-diagnose", fund=options.command == "fund-order-test",
+            key_id, key_file, diagnose=options.command == "order-diagnose", session_cents=session_cents,
         )
     failure = check(key_id, key_file)
     if failure:
