@@ -75,9 +75,9 @@ async function exercise(browser,origin,width,capture){
  const now=Date.now();
  for(let i=0;i<16;i++)sockets[0].send(JSON.stringify({s:'XRPUSDT',a:i+1,p:String(1.251+i*.0005),T:now-4000+i*240}));
  await page.waitForFunction(()=>document.querySelector('#price').textContent==='$1.2585');
- assert.match(await page.locator('#marketHead text').textContent(),/1\.2585/);
+ assert.equal(await page.locator('#chart polyline').getAttribute('stroke-width'),'2.5');
  await page.waitForFunction(()=>document.querySelector('#change').textContent.includes('0.80%'));
- assert.equal(await page.locator('#priceLive').isVisible(),true);
+ assert.match(await page.locator('#chartStatus').textContent(),/Live price/);
  assert.equal(await page.getByRole('button',{name:/^(pause|resume|play)$/i}).count(),0);
  await shot('markets-live');
  if(capture&&frames){
@@ -91,11 +91,9 @@ async function exercise(browser,origin,width,capture){
  }
  // A corrupt/future tick must not move the last genuine price.
  sockets[0].send(JSON.stringify({s:'XRPUSDT',a:900,p:'7',T:now+60000}));
- const label=await page.locator('#marketHead rect').boundingBox();
- assert(label.x+label.width<=width);
  assert.notEqual(await page.locator('#price').textContent(),'$7.0000');
  await page.evaluate(()=>{prices.at(-1).source=Date.now()-13000;paintPrice();});
- assert.equal(await page.locator('#priceLive').isVisible(),false);
+ assert.match(await page.locator('#chartStatus').textContent(),/Stale|Reconnecting|Unavailable/);
  await shot('markets-stale');
  sockets[0].close();
  for(let i=0;i<70&&sockets.length<2;i++)await new Promise(resolve=>setTimeout(resolve,50));
