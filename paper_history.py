@@ -58,7 +58,7 @@ class PaperHistory:
     def sync(self, account, engine, now=None):
         """Call after the durable checkpoint write and under the coordinator lock."""
         now = time.time() if now is None else now
-        signature = (engine, len(engine.history), len(engine.ledger.entries))
+        signature = (engine, len(engine.history), len(engine.ledger.entries), len(engine.ledger.reservation_events))
         old = self.synced.get(account)
         if old == signature:
             if now-self.pruned_at >= 3600:
@@ -81,10 +81,12 @@ class PaperHistory:
                 else:
                     db.execute("""DELETE FROM charts WHERE account=? AND seq=? AND
                                   NOT(ticker IS ? AND entry IS ? AND exit IS ?)""", (account, seq, *identity))
-                self.insert(db, account, "closed", seq, compact_trade(row))
+                self.insert(db, account, "closed", seq, dict(compact_trade(row), strategy=LABELS[account]))
             first = old[2]+1 if old and old[0] is engine and old[2] <= len(engine.ledger.entries) and start else 0
-            for row in ledger_events(engine, LABELS[account]):
-                seq = 0 if row["id"] == "initial" else int(row["id"])
+            if engine.ledger.reservation_events:
+                first = 0
+            events = ledger_events(engine, LABELS[account])
+            for seq, row in enumerate(reversed(events)):
                 if seq >= first:
                     self.insert(db, account, "all", seq, row)
             db.execute("DELETE FROM charts WHERE recorded < ?", (now-RETENTION,))

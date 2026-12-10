@@ -4,7 +4,7 @@ import sqlite3
 import time
 import requests
 from demo_live import run_cycle
-from demo_execution import fetch_fill_book, simulate_fill
+from demo_execution import fetch_fill_book, guarded_execution, simulate_fill
 from demo_market import apply_settlement, timestamp
 from demo_store import save
 from portfolio import remember_chart, remember_equity
@@ -18,18 +18,50 @@ def settlement_market(ticker):
 
 
 def run_paper(service, history_provider):
-    model=PaperProbabilityModel()
+    model=None
     last_fit=0
     depth = {}
+    next_fit = 0
     while True:
         try:
             now=time.time()
-            if now-last_fit>3600:
-                rows=history_provider()
-                if rows:
-                    model.fit(rows,now)
-                    last_fit=now
+            with service.lock:
+                entries = service.wants_entries()
+                positions = service.has_positions()
+                service.wake.clear()
+                if not entries and not positions:
+                    service.set_phase("standby")
+                    service.snapshot = None
+            if not entries and not positions:
+                model = None
+                depth.clear()
+                last_fit = next_fit = 0
+                cancel = getattr(history_provider, "cancel", None)
+                if cancel:
+                    cancel()
+                service.wake.wait()
+                continue
+            if entries and model is None:
+                model = PaperProbabilityModel()
+            elif not entries and model is not None:
+                model = None
+                last_fit = next_fit = 0
+                cancel = getattr(history_provider, "cancel", None)
+                if cancel:
+                    cancel()
+            if entries and now >= next_fit and (not last_fit or now-last_fit > 3600):
+                service.set_phase("loading_history")
+                rows = history_provider()
+                if rows and model.fit(rows, now):
+                    last_fit = now
+                next_fit = now + (60 if rows else 2)
+            if entries and not positions and not last_fit and getattr(history_provider, "requires_fit", False):
+                service.set_phase("error" if getattr(history_provider, "failed", False) else "loading_history")
+                service.wake.wait(timeout=2)
+                continue
+            service.set_phase("connecting")
             snapshot=get_market_snapshot()
+            now = time.time()
             with service.lock:
                 open_tickers = {a.position["ticker"] for a in (service.engine, *service.experiment.accounts.values()) if a.position}
             for market in snapshot.get("kalshi_markets", []):
@@ -43,28 +75,58 @@ def run_paper(service, history_provider):
             snapshot["paper_depth"] = depth
             with service.lock:
                 e=service.engine
+                interested = service.wants_entries()
+                service.set_phase("analyzing" if interested else "stopping")
                 remember_chart(e, snapshot, time.time())
-                if e.position:
+                if e.position and now >= e.position.get("market_closes_at", 0):
                     ticker=e.position["ticker"]
                     apply_settlement(e,settlement_market(ticker),now)
-                run_cycle(e,model,snapshot,service.budget,service.limit,execution=simulate_fill)
+                run_cycle(e,model,snapshot,service.budget,service.limit,execution=guarded_execution(simulate_fill, service.stop_baseline))
                 remember_equity(e, snapshot, time.time())
                 save(e,service.path)
                 service.snapshot = snapshot
                 experiment = service.experiment
                 try:
-                    experiment.cycle(model, snapshot, settle_market=settlement_market)
+                    experiment.cycle(model, snapshot, settle_market=settlement_market, stop_entries=service.stop_comparison)
                 except (OSError, ValueError, KeyError, requests.RequestException):
                     logging.exception("Paper comparison could not process this market update")
                     # Recover the atomic experiment checkpoint before any further entries.
                     service.experiment = type(experiment)(service.path)
+                if e.active and min(service.limit-e.ledger.spent, e.ledger.available) < 2:
+                    e.active = False
+                    e.ledger.release_outstanding()
+                    if e.service_config:
+                        e.service_config["active"] = False
+                    save(e, service.path)
+                trial = service.experiment
+                if trial.pending_or_running(now) and all(
+                    min(trial.session["limit"]-a.ledger.spent, a.ledger.available) < 2
+                    for a in trial.accounts.values()
+                ):
+                    trial.stop(now)
+                open_positions = [a.position for a in service.paper_accounts().values() if a.position]
+                if open_positions and not service.wants_entries():
+                    due = all(now >= p.get("market_closes_at", float("inf")) for p in open_positions)
+                    service.set_phase("settlement" if due else "stopping")
+                elif open_positions:
+                    service.set_phase("managing")
+                elif service.wants_entries():
+                    service.set_phase("active" if last_fit else "error" if getattr(history_provider, "failed", False) else "loading_history")
+                else:
+                    service.set_phase("stopping")
                 try:
                     service.sync_history()
                 except (OSError, sqlite3.Error):
                     logging.exception("Paper history index could not be updated")
+        except requests.RequestException:
+            logging.warning("Paper market connection interrupted")
+            with service.lock:
+                service.snapshot = None
+                service.set_phase("connection_interrupted")
         except Exception:
             logging.exception("Paper cycle failed; disabling new entries")
             with service.lock:
+                service.set_phase("error")
                 service.engine.active=False
                 if service.engine.service_config:
                     service.engine.service_config["active"] = False

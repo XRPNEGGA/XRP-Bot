@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "XRP-Bot",
+  "short_name": "XRP-Bot",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B0C12",
+  "theme_color": "#0B0C12",
+  "icons": [
+    {"src":"xrp-icon-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"xrp-icon-512.png","sizes":"512x512","type":"image/png"}
+  ]
+}

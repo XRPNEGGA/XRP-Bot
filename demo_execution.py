@@ -79,3 +79,12 @@ def paired_execution():
         return book_fill(payload, side, quantity, limit, selling=selling, spending_cap=spending_cap)
 
     return execute
+
+
+def guarded_execution(execute, stopped):
+    def fill(*args, selling, **kwargs):
+        if not selling and stopped.is_set():
+            return None
+        result = execute(*args, selling=selling, **kwargs)
+        return result if selling or not stopped.is_set() else None
+    return fill

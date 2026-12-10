@@ -5,9 +5,9 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-st.set_page_config(page_title="XRP Trading Bot", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="XRP-Bot", page_icon=str(Path(__file__).with_name("mobile_frontend") / "xrp-icon-180.png"), layout="wide", initial_sidebar_state="collapsed")
 st.markdown("""<style>
-.stApp {background:#020307}
+.stApp {background:#0B0C12}
 header[data-testid="stHeader"],#MainMenu,footer {display:none}
 .block-container {padding:0!important;max-width:100%!important}
 [data-testid="stVerticalBlock"] {gap:0}
@@ -100,12 +100,18 @@ def dashboard():
                 st.logout()
         elif st.button("Sign in to see your Kalshi balance"):
             st.login()
-    state=paper_request("GET","/state")
+    now = time.monotonic()
+    cached = st.session_state.get("worker_poll")
+    if cached and now-cached[0] < 6 and cached[1].get("worker", {}).get("phase") == "standby":
+        state = cached[1]
+    else:
+        state = paper_request("GET", "/state")
+        st.session_state["worker_poll"] = (now, state or {})
     reply = st.session_state.pop("history_reply", None)
     if reply and reply["source"] == "real" and not is_owner:
         reply = None
     event=mobile(
-        snapshot=market_snapshot(), paper=state, history_reply=reply,
+        snapshot=market_snapshot() if st.session_state.get("markets_visible") else None, paper=state, history_reply=reply,
         can_view_kalshi_balance=is_owner, kalshi_balance_cents=private_kalshi_balance(is_owner),
         kalshi_portfolio=private_kalshi_portfolio(is_owner),
         control_error=st.session_state.pop("paper_control_error", False),
@@ -113,12 +119,17 @@ def dashboard():
     )
     if isinstance(event,dict) and isinstance(event.get("id"),str) and event["id"]!=st.session_state.get("last_paper_event"):
         st.session_state["last_paper_event"]=event["id"]
+        if event.get("read") == "markets":
+            st.session_state["markets_visible"] = event.get("visible") is True
+            st.rerun(scope="fragment")
+            return
         if event.get("read") == "history":
             st.session_state["history_reply"] = {
                 "id": event["id"], "source": event.get("source"), "result": request_history(event, is_owner),
             }
             st.rerun(scope="fragment")
             return
+        st.session_state.pop("worker_poll", None)
         result = None
         if state is not None:
             result = paper_request(

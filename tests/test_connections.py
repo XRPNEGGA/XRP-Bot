@@ -1,4 +1,6 @@
 import ast
+from tempfile import TemporaryDirectory
+from demo_service import PaperService
 import unittest
 from pathlib import Path
 from unittest.mock import patch, Mock
@@ -7,11 +9,10 @@ import demo_worker
 
 class ConnectionTests(unittest.TestCase):
     def test_worker_cycle(self):
-        service=Mock()
-        import threading
-        service.lock=threading.RLock()
-        service.engine.position=None
-        service.experiment.accounts = {}
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        service = PaperService(Path(folder.name)/"paper.json", "x"*32)
+        service.control({"active": True, "budget": 500, "limit": 500})
         with patch.object(demo_worker,"PaperProbabilityModel") as model, patch.object(demo_worker,"get_market_snapshot",return_value={}), patch.object(demo_worker,"run_cycle") as cycle, patch.object(demo_worker,"save") as save, patch.object(demo_worker,"remember_equity"), patch.object(demo_worker.time,"sleep",side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 demo_worker.run_paper(service,lambda:[{}])

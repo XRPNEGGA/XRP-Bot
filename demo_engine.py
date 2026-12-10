@@ -38,11 +38,13 @@ class DemoEngine:
             if audit is not None:
                 audit["reason"] = "budget_or_cash_exhausted"
             return
+        requested_quantity = None
         if audit is None:
             choice = choose_entry(probability, quotes, available, age, remaining)
             if choice is None:
                 return
             _, side, n, ask, _ = choice
+            requested_quantity = n
             lower_confidence = False
             if execution is not None:
                 fill = execution(ticker, side, n, ask, selling=False)
@@ -58,6 +60,8 @@ class DemoEngine:
         fee = estimated_fee_cents(n,ask)
         self.ledger.debit(n*ask,fee,budget,limit)
         self.position = dict(ticker=ticker,side=side,quantity=n,entry=ask,cost=n*ask+fee,entry_fee=fee)
+        if requested_quantity is not None and n < requested_quantity:
+            self.position.update(partial_fill=True, requested_quantity=requested_quantity)
         self.position.update(lower_confidence=bool(lower_confidence), entry_observed_at=observed_at,
                              requested_amount=budget, session_id=self.session_id, predicted_yes=probability,
                              predicted_probability=probability if side == "YES" else 1-probability,
@@ -69,12 +73,21 @@ class DemoEngine:
                                  executable_candidates=audit["candidates"])
         self.traded.add(ticker)
 
-    def close(self, proceeds, fee, reason, observed_at=None, *, quantity=None):
+    def close(self, proceeds, fee, reason, observed_at=None, *, quantity=None, execution_id=None):
+        key = ("exit:" + execution_id) if execution_id else None
+        if key and key in self.ledger.execution_ids:
+            return False
         if self.position is None:
             raise ValueError("No position")
         position = self.position
         held = position["quantity"]
         count = held if quantity is None else quantity
+        if quantity is not None and not key:
+            if observed_at is None:
+                raise ValueError("An explicit execution ID or timestamp is required for a sized exit")
+            key = f"exit:{position['ticker']}:{observed_at}:{count}:{proceeds}:{fee}"
+            if key in self.ledger.execution_ids:
+                return False
         if type(count) is not int or not 0 < count <= held:
             raise ValueError("Exit quantity exceeds position")
         cost = position["cost"] * count // held
@@ -91,9 +104,13 @@ class DemoEngine:
                             entry_fee=position["entry_fee"]-entry_fee)
         else:
             self.position = None
+        if key:
+            self.ledger.execution_ids.add(key)
+            record["execution_id"] = key
         self.history.append(record)
         if len(self.history) > 24:
             self.history[-25].pop("chart", None)
+        return True
 
     def settle(self, ticker, result, observed_at=None):
         if self.position is None or self.position["ticker"] != ticker or result not in ("YES","NO"):

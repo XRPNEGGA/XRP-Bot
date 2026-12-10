@@ -93,7 +93,7 @@ class PortfolioTests(unittest.TestCase):
         ledger = self.engine.ledger
         ledger.reserve("pending", 500, 10, 500, 900)
         self.assertEqual((ledger.cash, ledger.available, ledger.reserved, ledger.spent), (10000, 9500, 500, 0))
-        ledger.debit(180, 5, 500, 900, order_id="pending", quantity=4)
+        ledger.debit(180, 5, 500, 900, order_id="pending", quantity=4, execution_id="partial-buy")
         restarted = restore(json.loads(json.dumps(engine_data(self.engine))))
         view = paper_portfolio(restarted, None, self.now)
         self.assertEqual((view["cash"], view["reserved"], view["equity"]), (9500, 315, 9815))
@@ -103,7 +103,7 @@ class PortfolioTests(unittest.TestCase):
         self.assertEqual(restarted.ledger.available, 9815)
         self.assertEqual(restarted.ledger.spent, 185)
         with self.assertRaises(ValueError):
-            restarted.ledger.debit(100, 5, 500, 900, order_id="pending", quantity=1)
+            restarted.ledger.debit(100, 5, 500, 900, order_id="pending", quantity=1, execution_id="late-buy")
 
     def test_partial_exits_conserve_cost_fees_and_cash(self):
         self.open_position()

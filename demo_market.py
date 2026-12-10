@@ -45,6 +45,8 @@ def apply_snapshot(engine, snapshot, probabilities, now, budget, limit, *, execu
         simulate = partial(execution, closes_at=closes_at) if execution is not None else None
         engine.step(ticker,p,quotes,budget,limit,age,remaining,execution=simulate, allow_fallback=allow_fallback,
                     audit=audit.setdefault(ticker, {}) if audit is not None else None, observed_at=now)
+        if not managing_position and engine.position is not None and audit is None:
+            engine.position["market_closes_at"] = closes_at
         evaluated = True
         if managing_position or engine.position is not None:
             break

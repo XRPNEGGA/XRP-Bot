@@ -5,7 +5,7 @@ from pathlib import Path
 import time
 
 from demo_engine import DemoEngine
-from demo_execution import paired_execution
+from demo_execution import guarded_execution, paired_execution
 from demo_live import live_probabilities
 from demo_market import apply_settlement, apply_snapshot, timestamp
 from demo_store import engine_data, restore, save_json
@@ -83,14 +83,19 @@ class PaperExperiment:
         if not self.session:
             raise ValueError("No comparison session.")
         old = self.session["stopped_at"]
+        if old is not None:
+            return
         self.session["stopped_at"] = time.time() if now is None else now
+        saved = {name: account.ledger.release_outstanding() for name, account in self.accounts.items()}
         try:
             self.persist()
         except OSError:
             self.session["stopped_at"] = old
+            for name, account in self.accounts.items():
+                account.ledger.restore_reservations(saved[name])
             raise
 
-    def cycle(self, model, snapshot, *, settle_market, clock=time.time, execution=None):
+    def cycle(self, model, snapshot, *, settle_market, clock=time.time, execution=None, stop_entries=None):
         now = clock()
         if not self.session or not (self.pending_or_running(now) or any(a.position for a in self.accounts.values())):
             return
@@ -152,6 +157,8 @@ class PaperExperiment:
                                    open_interest=finite_value(market.get("open_interest")))
                 break
         execution = execution or paired_execution()
+        if stop_entries is not None:
+            execution = guarded_execution(execution, stop_entries)
         decision_time = clock()
         decisions = session.setdefault("decisions", {n: {} for n in STRATEGIES})
         for name, account in self.accounts.items():

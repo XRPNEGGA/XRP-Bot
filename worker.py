@@ -4,9 +4,10 @@ import logging
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 from market_analysis import get_market_snapshot
-from historical_collector import FEATURE_LAG_SECONDS, collect_historical_data
+from historical_collector import CollectionCancelled, FEATURE_LAG_SECONDS, collect_historical_data, history_stop
 from backtest import run_chronological_backtest
 from timing_research import compare_entry_timing
 
@@ -199,6 +200,74 @@ def historical_research_worker():
             time.sleep(HISTORICAL_RETRY_SECONDS)
 
 
+class OnDemandHistory:
+    requires_fit = True
+
+    def __init__(self, state_path=None):
+        self.cache_path = Path(str(state_path)+".training.json") if state_path else None
+        self.failed = False
+        self.thread = None
+        self.stop = threading.Event()
+        self.rows = []
+        self.completed = 0
+        self.retry_at = 0
+
+    def cancel(self):
+        self.stop.set()
+        self.rows = []
+        self.completed = 0
+        self.retry_at = 0
+        self.failed = False
+
+    def load(self, stop):
+        token = history_stop.set(stop)
+        try:
+            cached = None
+            if self.cache_path and self.cache_path.is_file():
+                try:
+                    cached = json.loads(self.cache_path.read_text())
+                except (OSError, ValueError):
+                    logging.warning("Paper training cache unavailable; rebuilding on demand")
+            prior = cached.get("rows", []) if isinstance(cached, dict) else []
+            collected = cached.get("collected", 0) if isinstance(cached, dict) else 0
+            age = time.time() - collected
+            if prior and 0 <= age < HISTORICAL_REFRESH_SECONDS:
+                rows = prior
+            else:
+                days = min(HISTORICAL_LOOKBACK_DAYS, max(1, int(age // 86400)+1)) if prior and age >= 0 else HISTORICAL_LOOKBACK_DAYS
+                data = collect_historical_data(lookback_days=days)
+                rows = _merge_and_trim_history(prior, data)
+                if rows and data and self.cache_path and not stop.is_set():
+                    from demo_store import save_json
+                    try:
+                        save_json({"collected":time.time(), "rows":rows}, self.cache_path)
+                    except OSError:
+                        logging.warning("Paper training cache could not be saved; using in-memory data")
+            if not stop.is_set():
+                self.rows = rows
+                self.failed = not rows
+                if rows:
+                    self.completed = time.monotonic()
+        except CollectionCancelled:
+            pass
+        except Exception:
+            if not stop.is_set():
+                self.failed = True
+            logging.exception("Paper history could not initialize")
+        finally:
+            history_stop.reset(token)
+
+    def __call__(self):
+        now = time.monotonic()
+        if ((not self.thread or not self.thread.is_alive()) and now >= self.retry_at
+                and (not self.completed or now-self.completed >= HISTORICAL_REFRESH_SECONDS)):
+            self.stop = threading.Event()
+            self.retry_at = now + HISTORICAL_RETRY_SECONDS
+            self.thread = threading.Thread(target=self.load, args=(self.stop,), daemon=True)
+            self.thread.start()
+        return self.rows
+
+
 def run_worker():
     logging.info("XRP background research worker starting.")
     logging.info(
@@ -206,30 +275,28 @@ def run_worker():
         "Live trading remains disabled."
     )
 
-    research_thread = threading.Thread(
-        target=historical_research_worker,
-        daemon=True,
-        name="historical-research"
-    )
-    research_thread.start()
-
     if os.environ.get('PAPER_SERVICE_TOKEN'):
         from demo_service import PaperService
         from demo_worker import run_paper
         service = PaperService(os.environ['PAPER_STATE_PATH'], os.environ['PAPER_SERVICE_TOKEN'])
-        def history_provider():
-            with historical_lock:
-                return list(historical_cache)
         server = service.server(int(os.environ.get('PAPER_PORT', '8080')))
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        threading.Thread(target=run_paper, args=(service, history_provider), daemon=True).start()
+        threading.Thread(target=run_paper, args=(service, OnDemandHistory(service.path)), daemon=True).start()
         key_id = os.environ.get("KALSHI_READ_KEY_ID")
         key_file = os.environ.get("KALSHI_READ_KEY_FILE")
         if key_id or key_file:
             from kalshi_read import monitor_account
             service.kalshi_account_status = "checking"
             threading.Thread(target=monitor_account, args=(service, key_id, key_file), daemon=True).start()
-        logging.info('Paper service started; new entries disabled until activation.')
+        logging.info('Paper control service available; engine waits for activation.')
+        server.serve_forever()
+        return
+
+    research_thread = threading.Thread(
+        target=historical_research_worker,
+        daemon=True,
+        name="historical-research"
+    )
+    research_thread.start()
 
     while True:
         try:

@@ -232,3 +232,6 @@ for chart retention, mobile captures, and the owner-only Kalshi verification pro
 
 See the [history performance and deployment review](validation/HISTORY_PERFORMANCE_REPORT.md)
 for pagination, 30-day chart retention, measured payload sizes, and rollout checks.
+
+The [iPhone and standby review](validation/IPHONE_STANDBY_REPORT.md) documents
+the final interface, Home Screen setup, lifecycle measurements, and deployment checks.

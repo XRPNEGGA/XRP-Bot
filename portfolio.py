@@ -81,7 +81,7 @@ def paper_portfolio(engine, snapshot, now, strategy="Baseline", *, summary=False
     change = equity-reference if equity is not None and reference is not None else None
     ledger = engine.ledger
     view = dict(as_of=now, strategy=strategy, session_id=engine.session_id, equity=equity,
-                positions=value, cash=ledger.available, reserved=ledger.reserved, credit=0, history_version=[len(ledger.entries), len(engine.history), ledger.reserved],
+                positions=value, cash=ledger.available, reserved=ledger.reserved, credit=0, history_version=[len(ledger.entries), len(engine.history), len(ledger.reservation_events)],
                 change=change, change_percent=100*change/reference if change is not None and reference else None)
     if summary:
         return view
@@ -124,7 +124,17 @@ def ledger_events(engine, strategy):
                            price=trade.get("entry" if kind == "debit" else "exit_price"), strategy=strategy,
                            gross=gross, fee=fee, net_cash=net, balance_before=cash, balance_after=cash+net))
         cash += net
-    return list(reversed(events))
+    if not ledger.reservation_events:
+        return list(reversed(events))
+    by_entry = {}
+    for event in ledger.reservation_events:
+        row = dict(event, strategy=strategy)
+        by_entry.setdefault(row.pop("entry_index"), []).append(row)
+    ordered = []
+    for index, event in enumerate(events):
+        ordered.append(event)
+        ordered.extend(by_entry.get(index, ()))
+    return list(reversed(ordered))
 
 
 def compact_trade(row):

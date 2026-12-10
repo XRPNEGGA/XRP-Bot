@@ -25,6 +25,11 @@ class PaperService:
         self.engine=load(path)
         self.experiment = PaperExperiment(path)
         self.lock=threading.RLock()
+        self.wake=threading.Event()
+        self.stop_baseline=threading.Event()
+        self.stop_comparison=threading.Event()
+        self.phase="standby"
+        self.phase_at=time.time()
         self.budget=500
         self.limit=500
         config = self.engine.service_config
@@ -39,6 +44,20 @@ class PaperService:
         self.kalshi_balance_at = None
         self.kalshi_portfolio = None
 
+    def set_phase(self, phase):
+        if self.phase != phase:
+            self.phase, self.phase_at = phase, time.time()
+
+    def has_positions(self):
+        return any(account.position for account in self.paper_accounts().values())
+
+    def wants_entries(self):
+        return self.engine.active or self.experiment.pending_or_running(time.time())
+
+    def wake_engine(self):
+        self.set_phase("starting")
+        self.wake.set()
+
     def state(self):
         with self.lock:
             e=self.engine
@@ -51,7 +70,10 @@ class PaperService:
             unrealized = None
             if position and self.snapshot:
                 now = time.time()
-                age = now - timestamp(self.snapshot["timestamp"])
+                try:
+                    age = now - timestamp(self.snapshot["timestamp"])
+                except (KeyError, ValueError, TypeError, AttributeError):
+                    age = float("inf")
                 if 0 <= age <= 10:
                     for market in self.snapshot["kalshi_markets"]:
                         if market.get("ticker") != position["ticker"]:
@@ -68,7 +90,12 @@ class PaperService:
             return dict(realized_pnl=realized, unrealized_pnl=unrealized, position_bid=bid,
                         cash=e.ledger.available,spent=e.ledger.spent,active=e.active,
                         position=compact_trade(position) if position else None,history=[compact_trade(row) for row in e.history[-3:]], trade_count=count, wins=wins,budget=self.budget,
-                        limit=self.limit,real_mode_locked=True,kalshi_account_status=self.kalshi_account_status,
+                        limit=self.limit,worker={"phase": self.phase, "since": self.phase_at,
+                            "monitoring": self.phase in ("analyzing","active","managing","stopping","settlement"),
+                            "predictions": self.phase in ("analyzing","active") and self.wants_entries(),
+                            "execution": self.phase in ("active","managing","stopping"),
+                            "recording": self.has_positions() and self.phase in ("active","managing","stopping","settlement")},
+                        real_mode_locked=True,kalshi_account_status=self.kalshi_account_status,
                         portfolio=paper_portfolio(e, self.snapshot, time.time(), summary=True),
                         strategy_portfolios={
                             name: paper_portfolio(account, self.snapshot, time.time(), label, summary=True)
@@ -149,12 +176,21 @@ class PaperService:
             return self.history_index.page(account, kind, activity, oldest, cursor, engine, export=export)
 
     def control(self,body):
+        action = body.get("action")
+        if action == "stop_comparison":
+            self.stop_comparison.set()
+        elif not action and body.get("active") is False:
+            self.stop_baseline.set()
         with self.lock:
-            if body.get("action") == "start_comparison":
+            if action == "start_comparison":
                 self.experiment.start(body.get("minutes"), body.get("budget"), body.get("limit"))
+                self.stop_comparison.clear()
+                self.wake_engine()
                 return self.state()
             if body.get("action") == "stop_comparison":
                 self.experiment.stop()
+                self.set_phase("stopping")
+                self.wake.set()
                 return self.state()
             if body.get("action") == "new_session":
                 if self.engine.active or self.engine.position is not None:
@@ -176,6 +212,8 @@ class PaperService:
             active=body.get("active")
             if type(active) is not bool:
                 raise ValueError("Invalid activation")
+            if not active and not self.engine.active and not self.engine.ledger.reservations:
+                return self.state()
             old = self.engine.active, self.budget, self.limit, self.engine.service_config
             if active:
                 budget,limit=body.get("budget"),body.get("limit")
@@ -183,14 +221,26 @@ class PaperService:
                     raise ValueError("Invalid budget")
                 if self.engine.active:
                     raise ValueError("Already active")
+                if min(budget, limit-self.engine.ledger.spent-self.engine.ledger.reserved,
+                       self.engine.ledger.available) < 2:
+                    raise ValueError("Insufficient virtual cash or remaining session budget")
                 self.budget,self.limit=budget,limit
+            restored_orders = self.engine.ledger.release_outstanding() if not active else None
             self.engine.active=active
             self.engine.service_config = dict(active=active, budget=self.budget, limit=self.limit)
             try:
                 save(self.engine, self.path)
             except OSError:
                 self.engine.active, self.budget, self.limit, self.engine.service_config = old
+                if restored_orders is not None:
+                    self.engine.ledger.restore_reservations(restored_orders)
                 raise
+            if active:
+                self.stop_baseline.clear()
+                self.wake_engine()
+            else:
+                self.set_phase("stopping")
+                self.wake.set()
             return self.state()
 
     def server(self,port):

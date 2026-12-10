@@ -33,6 +33,7 @@ server.listen(0,'127.0.0.1',async()=>{
      if(e.data?.type==='streamlit:componentReady'){await ready;publish();return;}
      if(e.data?.type!=='streamlit:setComponentValue')return;
      const request=e.data.value;
+     if(request.read==='markets')return;
      if(request.read!=='history'){controls++;return;}
      reads++;await ready;
      const data=request.source==='chart'?fixture.chart:request.source==='real'?{rows:[],next:null}:
@@ -68,15 +69,15 @@ server.listen(0,'127.0.0.1',async()=>{
    const file=await download;
    assert.equal(file.suggestedFilename(),'paper-all.csv');
    assert.match(fs.readFileSync(await file.path(),'utf8'),/balance_after/);
-   await click('Market Comparison');
+   await click('Markets');
    await page.evaluate(()=>fixturePublish(9500));
    await page.waitForFunction(()=>document.querySelector('#balance').textContent==='$95.00');
-   assert.equal(await page.locator('nav button[aria-current=page]').textContent(),'Market Comparison');
+   assert.equal(await page.locator('nav button[aria-current=page]').textContent(),'Markets');
    await page.reload();
    await page.waitForFunction(()=>document.querySelector('#balance').textContent==='$100.00');
-   assert.equal(await page.locator('nav button[aria-current=page]').textContent(),'Market Comparison');
+   assert.equal(await page.locator('nav button[aria-current=page]').textContent(),'Markets');
    assert.deepEqual(await page.locator('nav button').evaluateAll(buttons=>buttons.map(b=>getComputedStyle(b).color)),
-    ['rgb(167, 139, 250)','rgb(167, 139, 250)','rgb(0, 207, 255)','rgb(167, 139, 250)','rgb(167, 139, 250)']);
+    ['rgb(167, 139, 250)','rgb(0, 207, 255)','rgb(167, 139, 250)','rgb(167, 139, 250)','rgb(167, 139, 250)']);
    await click('Balance');await click('Hide financial amounts');await page.reload();
    assert.equal(await page.locator('#balance').textContent(),'••••');
    assert.equal(await page.locator('nav button[aria-current=page]').textContent(),'Balance');
