@@ -97,7 +97,7 @@ class PortfolioTests(unittest.TestCase):
         restarted = restore(json.loads(json.dumps(engine_data(self.engine))))
         view = paper_portfolio(restarted, None, self.now)
         self.assertEqual((view["cash"], view["reserved"], view["equity"]), (9500, 315, 9815))
-        self.assertEqual(view["pending"], [{"id": "pending", "amount": 315, "quantity": 6}])
+        self.assertEqual(view["pending"], [{"id": "pending", "amount": 315, "quantity": 6, "session_id": "initial"}])
         self.assertEqual(restarted.ledger.release("pending"), 315)
         self.assertEqual(restarted.ledger.release("pending"), 0)
         self.assertEqual(restarted.ledger.available, 9815)

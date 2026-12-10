@@ -86,7 +86,7 @@ def paper_portfolio(engine, snapshot, now, strategy="Baseline", *, summary=False
     if summary:
         return view
     return dict(view, open=[engine.position] if engine.position else [],
-                pending=[dict(id=key, **order) for key, order in ledger.reservations.items()],
+                pending=ledger.pending_rows(),
                 closed=list(reversed(engine.history)), all=ledger_events(engine, strategy),
                 valuations=[dict(timestamp=t, equity=e) for t, e in engine.equity_samples])
 
@@ -108,12 +108,18 @@ def ledger_events(engine, strategy):
             purchases[ticker]["quantity"] += trade["quantity"]
     purchases = list(purchases.values())
     closed = iter(engine.history)
+    reserved_fills = {row["entry_index"]:row for row in ledger.reservation_events
+                      if row["type"]=="reservation_fill"}
     index = -1
     for sequence, (kind, gross, fee) in enumerate(ledger.entries):
-        if kind == "debit":
+        reservation = reserved_fills.get(sequence+1) if kind == "debit" else None
+        if kind == "debit" and reservation is None:
             index += 1
         if kind == "credit":
             trade = next(closed, {})
+        elif reservation:
+            trade = {"session_id":reservation.get("session_id"),"quantity":reservation["quantity"],
+                     "entry_observed_at":reservation["timestamp"]}
         else:
             trade = purchases[index] if 0 <= index < len(purchases) else {}
         net = gross-fee if kind == "credit" else -gross-fee
@@ -123,6 +129,8 @@ def ledger_events(engine, strategy):
                            ticker=trade.get("ticker"), session_id=trade.get("session_id"), side=trade.get("side"), quantity=trade.get("quantity"),
                            price=trade.get("entry" if kind == "debit" else "exit_price"), strategy=strategy,
                            gross=gross, fee=fee, net_cash=net, balance_before=cash, balance_after=cash+net))
+        if reservation:
+            events[-1]["order_id"] = reservation["order_id"]
         cash += net
     if not ledger.reservation_events:
         return list(reversed(events))

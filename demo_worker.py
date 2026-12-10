@@ -6,6 +6,7 @@ import requests
 from demo_live import run_cycle
 from demo_execution import fetch_fill_book, guarded_execution, simulate_fill
 from demo_market import apply_settlement, timestamp
+from session_clock import fresh_snapshot
 from demo_store import save
 from portfolio import remember_chart, remember_equity
 from demo_model import PaperProbabilityModel
@@ -26,6 +27,7 @@ def run_paper(service, history_provider):
         try:
             now=time.time()
             with service.lock:
+                service.persist_failure()
                 service.advance_windows(now)
                 entries = service.wants_entries()
                 positions = service.has_positions()
@@ -88,17 +90,23 @@ def run_paper(service, history_provider):
                 if baseline and e.active and not e.position:
                     usable = dict(snapshot,kalshi_markets=[m for m in snapshot.get("kalshi_markets",[])
                                  if baseline["start"] <= timestamp(m["open_time"]) < baseline["end"]])
-                run_cycle(e,model,usable,service.budget,service.limit,execution=guarded_execution(simulate_fill, service.stop_baseline))
+                def baseline_permitted():
+                    clock = time.time()
+                    return (e.active and (not baseline or baseline["phase"]=="active" and clock<baseline["end"])
+                            and fresh_snapshot(snapshot, clock))
+                run_cycle(e,model,usable,service.budget,service.limit,
+                          execution=guarded_execution(simulate_fill, service.stop_baseline, baseline_permitted))
                 remember_equity(e, snapshot, time.time())
                 save(e,service.path)
                 service.snapshot = snapshot
                 experiment = service.experiment
                 try:
                     experiment.cycle(model, snapshot, settle_market=settlement_market, stop_entries=service.stop_comparison)
-                except (OSError, ValueError, KeyError, requests.RequestException):
-                    logging.exception("Paper comparison could not process this market update")
+                except requests.RequestException:
+                    logging.warning("Paper comparison market connection interrupted")
                     # Recover the atomic experiment checkpoint before any further entries.
                     service.experiment = type(experiment)(service.path)
+                    raise
                 if e.active and min(service.limit-e.ledger.spent, e.ledger.available) < 2:
                     e.active = False
                     e.ledger.release_outstanding()
@@ -135,16 +143,8 @@ def run_paper(service, history_provider):
         except Exception:
             logging.exception("Paper cycle failed; disabling new entries")
             with service.lock:
-                service.set_phase("error")
-                service.engine.active=False
-                if service.engine.service_config:
-                    service.engine.service_config["active"] = False
-                    window=service.engine.service_config.get("window")
-                    if window:
-                        window.update(phase="failed",failure="Paper worker stopped after an error")
-                    try:
-                        save(service.engine, service.path)
-                    except OSError:
-                        logging.error("Paper worker could not persist inactive state")
-                service.snapshot = None
+                try:
+                    service.fail_authorizations()
+                except OSError:
+                    logging.exception("Could not persist the paper halt; entries remain blocked in memory")
         time.sleep(2)

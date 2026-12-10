@@ -15,7 +15,7 @@ from demo_service import PaperService
 from demo_store import engine_data
 from paper_experiment import STRATEGIES
 
-DURATIONS = (45, 60, 300, 1440, 2880)
+DURATIONS = (45, 60, 300, 720, 1440, 2880)
 START = 1800000000
 SCENARIOS = ("eligible", "faults")
 FIXTURE_FAULTS = (
@@ -92,7 +92,7 @@ def read_fixture(index, offset, scenario):
 
 
 def phase(directory, duration, scenario, first):
-    budget = 50 if duration >= 1440 else 500
+    budget = 50 if duration >= 1440 else 200 if duration == 720 else 500
     wrapper = PaperService(directory / "paper.json", "validation-fixture-token-32-characters")
     if first:
         activate(wrapper, duration, budget)

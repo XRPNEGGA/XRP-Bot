@@ -11,6 +11,15 @@ class DemoLedger:
     reservations: dict = field(default_factory=dict)
     reservation_events: list = field(default_factory=list)
     execution_ids: set = field(default_factory=set)
+    session_id: str = "initial"
+
+    def reservation_session(self, order_id):
+        return next((row.get("session_id") for row in reversed(self.reservation_events)
+                     if row["order_id"]==order_id and row["type"]=="reservation"), None)
+
+    def pending_rows(self):
+        return [dict(order, id=key, session_id=self.reservation_session(key))
+                for key, order in self.reservations.items()]
 
     def record_reservation(self, order_id, kind, amount, before, quantity):
         self.reservation_events.append(dict(
@@ -18,6 +27,7 @@ class DemoLedger:
             type=kind, timestamp=time.time(), quantity=quantity, reserved_amount=amount,
             net_cash=0, available_before=before, available_after=self.available,
             entry_index=len(self.entries),
+            session_id=self.session_id if kind=="reservation" else self.reservation_session(order_id),
         ))
 
     @property

@@ -81,10 +81,12 @@ def paired_execution():
     return execute
 
 
-def guarded_execution(execute, stopped):
+def guarded_execution(execute, stopped, permitted=lambda: True):
+    def authorized():
+        return (stopped is None or not stopped.is_set()) and permitted()
     def fill(*args, selling, **kwargs):
-        if not selling and stopped.is_set():
+        if not selling and not authorized():
             return None
         result = execute(*args, selling=selling, **kwargs)
-        return result if selling or not stopped.is_set() else None
+        return result if selling or authorized() else None
     return fill

@@ -1,16 +1,24 @@
 """Persisted paper-session authorization, with readiness before the trading clock."""
 import math
+from uuid import uuid4
 from demo_market import timestamp
 
 MARKET_SECONDS = 900
 INITIALIZATION_TIMEOUT = 1200
 READY_TIMEOUT = 1200
+MIN_MINUTES = 45
+MAX_MINUTES = 2880
+STEP_MINUTES = 15
+
+
+def validate_duration(minutes):
+    if type(minutes) is not int or not MIN_MINUTES <= minutes <= MAX_MINUTES or minutes % STEP_MINUTES:
+        raise ValueError("Choose 45 minutes to 48 hours in 15-minute increments")
 
 
 def authorize(minutes, now):
-    if type(minutes) is not int or not 15 <= minutes <= 2880 or minutes % 15:
-        raise ValueError("Choose a duration in 15-minute steps up to 48 hours")
-    return dict(phase="initializing", duration=minutes*60, authorized_at=now,
+    validate_duration(minutes)
+    return dict(authorization_id=uuid4().hex, phase="initializing", duration=minutes*60, authorized_at=now,
                 deadline=now+INITIALIZATION_TIMEOUT, scheduled=None, start=None, end=None)
 
 
@@ -18,12 +26,16 @@ def next_market(now):
     return (int(now)//MARKET_SECONDS+1)*MARKET_SECONDS
 
 
-def fresh_windows(snapshot, now):
+def fresh_snapshot(snapshot, now):
     try:
         age=now-timestamp(snapshot["timestamp"])
-        if not math.isfinite(age) or not 0<=age<=10:
-            return set()
+        return math.isfinite(age) and 0<=age<=10
     except (ValueError, TypeError, KeyError, AttributeError):
+        return False
+
+
+def fresh_windows(snapshot, now):
+    if not fresh_snapshot(snapshot, now):
         return set()
     starts=set()
     for market in snapshot.get("kalshi_markets", ()):
@@ -67,7 +79,7 @@ def status(window, now, positions=False):
         phase="stopping"
     remaining=(window["duration"] if phase in ("initializing","ready") else
                max(0,math.ceil(window["end"]-now)) if phase=="active" else 0)
-    return dict(phase=phase, server_time=now, duration=window["duration"], scheduled_start=window["scheduled"],
+    return dict(authorization_id=window.get("authorization_id"), phase=phase, server_time=now, duration=window["duration"], scheduled_start=window["scheduled"],
                 actual_start=window["start"], expires=window["end"], remaining=remaining,
                 market_index=int((now-window["start"])//900)+1 if phase=="active" else None,
                 markets=window["duration"]//900, failure=window.get("failure"),

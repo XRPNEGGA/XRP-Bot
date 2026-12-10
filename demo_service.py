@@ -5,11 +5,12 @@ import threading
 import sqlite3
 import time
 import math
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from demo_fees import estimated_fee_cents
 from demo_market import cents, timestamp
-from demo_store import load, save
+from demo_store import load, save, save_json
 from paper_experiment import PaperExperiment
 from session_clock import advance, authorize, status
 from portfolio import compact_trade, paper_portfolio, live_trade
@@ -44,6 +45,43 @@ class PaperService:
         self.kalshi_balance_cents = None
         self.kalshi_balance_at = None
         self.kalshi_portfolio = None
+        self.failure_marker = Path(str(path)+".paper-halt.json")
+        self.failure_pending = False
+        if self.failure_marker.exists():
+            self.fail_authorizations()
+
+    def fail_authorizations(self):
+        """Latch both accounts off and journal the two-checkpoint transition."""
+        now = time.time()
+        reason = "Paper worker stopped after an unexpected error"
+        self.failure_pending = True
+        self.stop_baseline.set()
+        self.stop_comparison.set()
+        self.engine.active = False
+        if self.engine.service_config:
+            self.engine.service_config["active"] = False
+            window = self.engine.service_config.get("window")
+            if window and window["phase"] in ("initializing","ready","active"):
+                window.update(phase="failed",failure=reason)
+        paired = self.experiment.session
+        if paired and paired["stopped_at"] is None and self.experiment.pending_or_running(now):
+            paired.update(stopped_at=now,failure=reason)
+            if paired.get("window"):
+                paired["window"].update(phase="failed",failure=reason)
+        for account in self.paper_accounts().values():
+            account.active = False
+            account.ledger.release_outstanding()
+        self.snapshot = None
+        self.set_phase("error")
+        self.persist_failure()
+
+    def persist_failure(self):
+        if self.failure_pending:
+            save_json({"halted":True}, self.failure_marker)
+            save(self.engine, self.path)
+            self.experiment.persist()
+            self.failure_marker.unlink()
+            self.failure_pending = False
 
     def set_phase(self, phase):
         if self.phase != phase:
@@ -193,7 +231,7 @@ class PaperService:
             if kind == "open":
                 return {"rows": [compact_trade(engine.position)] if engine.position and not activity else [], "next": None}
             if kind == "pending":
-                rows = [dict(id=key, **value) for key, value in engine.ledger.reservations.items()] if not activity else []
+                rows = engine.ledger.pending_rows() if not activity else []
                 offset = int(get("offset", "0"))
                 if offset < 0:
                     raise ValueError("Invalid offset")
@@ -209,11 +247,17 @@ class PaperService:
 
     def control(self,body):
         action = body.get("action")
+        if body.get("mode") not in (None,"paper","demo") or action not in (
+            None,"", "start_comparison","stop_comparison","activate_session","stop_session","new_session"
+        ):
+            raise ValueError("Paper controls only")
         if action == "stop_comparison":
             self.stop_comparison.set()
         elif action == "stop_session" or not action and body.get("active") is False:
             self.stop_baseline.set()
         with self.lock:
+            if self.failure_pending:
+                raise OSError("Paper halt is awaiting durable storage")
             if action == "start_comparison":
                 self.experiment.start(body.get("minutes"), body.get("budget"), body.get("limit"), defer=True)
                 self.stop_comparison.clear()
@@ -286,6 +330,7 @@ class PaperService:
 
     def control_session(self, body, action):
         old=self.engine.service_config
+        old_session_id=self.engine.session_id
         phase=(old or {}).get("window", {}).get("phase")
         previous_active=self.engine.active
         if action=="activate_session":
@@ -298,6 +343,7 @@ class PaperService:
                     min(budget,limit-ledger.spent-ledger.reserved,ledger.available)<2):
                 raise ValueError("Check paper trade amount, spending limit and available cash")
             new=dict(active=False,budget=budget,limit=limit,window=window)
+            self.engine.session_id=window["authorization_id"]
             reserved=None
         else:
             if not old or phase not in ("initializing","ready","active"):
@@ -311,6 +357,7 @@ class PaperService:
         except OSError:
             self.engine.active=previous_active
             self.engine.service_config=old
+            self.engine.session_id=old_session_id
             if reserved is not None:
                 self.engine.ledger.restore_reservations(reserved)
             raise
@@ -369,6 +416,8 @@ class PaperService:
                     body=json.loads(self.rfile.read(n))
                     if not isinstance(body,dict):
                         raise ValueError("Invalid body")
+                    if not body.get("action") and body.get("active") is True:
+                        body = dict(body, action="activate_session", minutes=body.get("minutes",60))
                     if body.get("action") in ("start_comparison", "stop_comparison", "activate_session", "stop_session"):
                         try:
                             return self.respond(200, service.control(body))

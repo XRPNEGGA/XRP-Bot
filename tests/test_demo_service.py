@@ -95,12 +95,34 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(state["cash"], 9878)
         self.assertIsNone(state["unrealized_pnl"])
 
+    def confirm_window(self):
+        from session_clock import next_market
+        def market(ticker, start, now):
+            iso = lambda value: datetime.fromtimestamp(value, timezone.utc).isoformat()
+            return {"timestamp":iso(now), "kalshi_markets":[{"ticker":ticker, "open_time":iso(start),
+                                                            "close_time":iso(start+900)}]}
+        from time import time
+        now = int(time()) + 1
+        start = next_market(now)
+        self.service.advance_windows(now, model_ready=True, snapshot=market("PREVIOUS", start-900, now))
+        self.service.advance_windows(start, model_ready=True, snapshot=market("CURRENT", start, start))
+
+    def test_short_durations_rejected_on_http_controls(self):
+        for minutes in (15, 30):
+            for request in ({"active":True},{"action":"activate_session"},{"action":"start_comparison"}):
+                response=requests.post(self.url+"/control",headers=self.headers,timeout=3,
+                                       json=dict(request,minutes=minutes,budget=100,limit=500))
+                self.assertEqual(response.status_code,400)
+        self.assertFalse(self.service.wants_entries())
+
     def test_controls(self):
         def post(body):
             return requests.post(self.url+"/control",headers=self.headers,json=body,timeout=3)
         self.assertEqual(post({"active":True,"budget":600,"limit":500}).status_code,400)
         self.assertFalse(self.service.engine.active)
         self.assertEqual(post({"active":True,"budget":500,"limit":1000}).status_code,200)
+        self.assertFalse(self.service.engine.active)
+        self.confirm_window()
         self.assertTrue(self.service.engine.active)
         self.assertEqual(post({"active":False}).status_code,200)
         self.assertFalse(self.service.engine.active)
@@ -115,12 +137,14 @@ class ServiceTests(unittest.TestCase):
         quotes = {"YES": (48, 50), "NO": (50, 52)}
         engine = self.service.engine
         self.assertEqual(post(active=True, budget=500, limit=500).status_code, 200)
+        self.confirm_window()
         engine.step("A", .8, quotes, 500, 500, 0, 180)
         self.assertEqual(post(action="new_session", spent=466).status_code, 400)
         self.assertEqual(post(active=False).status_code, 200)
         self.assertEqual(post(action="new_session", spent=466).status_code, 400)
         engine.settle("A", "YES")
         reactivated = post(active=True, budget=500, limit=500).json()
+        self.confirm_window()
         self.assertEqual(reactivated["spent"], 466)
         self.assertEqual(len(reactivated["history"]), 1)
         engine.step("B", .8, quotes, 500, 500, 0, 120)

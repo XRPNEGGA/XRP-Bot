@@ -9,7 +9,7 @@ from demo_execution import guarded_execution, paired_execution
 from demo_live import live_probabilities
 from demo_market import apply_settlement, apply_snapshot, timestamp
 from demo_store import engine_data, restore, save_json
-from session_clock import advance, authorize, status as clock_status
+from session_clock import advance, authorize, fresh_snapshot, validate_duration, status as clock_status
 from portfolio import compact_trade, remember_chart, remember_equity
 
 MARKET_SECONDS = 900
@@ -38,8 +38,7 @@ class PaperExperiment:
         }), self.path)
 
     def plan(self, minutes, budget, limit):
-        if type(minutes) is not int or not 15 <= minutes <= 2880 or minutes % 15:
-            raise ValueError("Choose 15 minutes to 48 hours in 15-minute increments.")
+        validate_duration(minutes)
         if type(budget) is not int or type(limit) is not int or not 0 < budget <= limit <= PAPER_CEILING:
             raise ValueError("Trade amount must fit the session limit and the $100 paper ceiling.")
         markets = minutes // 15
@@ -66,11 +65,13 @@ class PaperExperiment:
                             history_start={n: len(a.history) for n, a in self.accounts.items()},
                             slots={n: [] for n in STRATEGIES}, observed_slots=[],
                             decisions={n: {} for n in STRATEGIES})
+        authorization = authorize(minutes, now)
+        self.session["authorization_id"] = authorization["authorization_id"]
         if defer:
-            self.session["window"] = authorize(minutes, now)
+            self.session["window"] = authorization
         for account in self.accounts.values():
             account.ledger.spent = 0
-            account.session_id = str(start)
+            account.session_id = authorization["authorization_id"]
         try:
             self.persist()
         except OSError:
@@ -183,8 +184,9 @@ class PaperExperiment:
                                    open_interest=finite_value(market.get("open_interest")))
                 break
         execution = execution or paired_execution()
-        if stop_entries is not None:
-            execution = guarded_execution(execution, stop_entries)
+        execution = guarded_execution(execution, stop_entries,
+                                      lambda: eligible_now and self.pending_or_running(clock())
+                                      and fresh_snapshot(snapshot, clock()))
         decision_time = clock()
         decisions = session.setdefault("decisions", {n: {} for n in STRATEGIES})
         for name, account in self.accounts.items():
@@ -231,11 +233,11 @@ class PaperExperiment:
         elapsed = 0 if window and window["start"] is None else max(0, int((cutoff - s["start"]) // MARKET_SECONDS))
         status = ("stopped" if s["stopped_at"] is not None else "complete" if now >= s["end"]
                   else "scheduled" if now < s["start"] else "running")
-        report = dict(status=status, start=s["start"], end=s["end"], markets=s["markets"],
+        report = dict(status="failed" if s.get("failure") else status, authorization_id=s.get("authorization_id"), start=s["start"], end=s["end"], markets=s["markets"],
                       remaining_seconds=max(0, int(s["end"] - max(now, s["start"]))) if self.pending_or_running(now) else 0,
                       accounts={}, observed=len(s["observed_slots"]), signal=self.signal if status == "running" else None)
         if window:
-            view=clock_status(dict(window,phase="stopped") if s["stopped_at"] is not None else window,now,
+            view=clock_status(dict(window,phase="failed" if s.get("failure") else "stopped") if s["stopped_at"] is not None else window,now,
                         any(a.position for a in self.accounts.values()))
             report["clock"]=view
             report.update(start=window["start"],end=window["end"])

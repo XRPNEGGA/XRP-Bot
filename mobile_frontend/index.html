@@ -38,7 +38,7 @@ input:focus-visible,select:focus-visible{outline:2px solid #A78BFA;outline-offse
  <select id="primaryStrategy"><option value="baseline">Baseline</option><option value="every_market">Every Market</option><option value="selective">Selective</option></select>
  <p class="muted">Runs Every Market and Selective on separate paper accounts with the amounts above. Starts at the next full 15-minute window.</p>
  <label for="comparisonTrade">Comparison trade amount (USD)</label><input id="comparisonTrade" type="number" inputmode="decimal" min="0.01" max="100" step="0.01" placeholder="Use Bot Control amount"><label for="comparisonLimit">Comparison session limit (USD)</label><input id="comparisonLimit" type="number" inputmode="decimal" min="0.01" max="100" step="0.01" placeholder="Use Bot Control limit"><label for="comparisonMinutes">Session duration (minutes)</label>
- <input id="comparisonMinutes" type="number" min="15" max="2880" step="15" value="60">
+ <input id="comparisonMinutes" type="number" min="45" max="2880" step="15" value="60">
  <p id="comparisonPlan" role="status"></p>
  <button id="startComparison" class="activate" type="button" disabled>Start paper comparison</button>
  <button id="stopComparison" type="button" hidden>Stop new entries</button>
@@ -131,7 +131,9 @@ document.getElementById('activate').onclick=()=>{
  const scheduled=['initializing','ready','active'].includes(clock?.phase);
  if(!scheduled&&!active&&!(values.amount>=.01&&values.amount<=values.limit&&values.limit<=100)){set('status','Enter valid dollar amounts within the $100 paper ceiling.');return}
  if(scheduled||active){sendControl(scheduled?{action:'stop_session'}:{active:false});return;}
- sendControl({action:'activate_session',minutes:Number(document.getElementById('comparisonMinutes').value),
+ const minutes=Number(document.getElementById('comparisonMinutes').value);
+ if(!Number.isInteger(minutes)||minutes<45||minutes>2880||minutes%15){set('status','Choose 45 minutes to 48 hours in 15-minute increments.');return;}
+ sendControl({action:'activate_session',minutes,
               budget:Math.round(values.amount*100),limit:Math.round(values.limit*100)});
 };
 let spent=0;
@@ -491,13 +493,13 @@ function renderComparison(p){
  let message='';
  if(!Number.isInteger(budget)||budget<1||!Number.isInteger(limit)||limit>10000||budget>limit)message='Set a fee-inclusive comparison trade amount within the session limit.';
  else if(p&&typeof available!=='number')message='The paper worker does not support comparisons yet.';
- else if(!Number.isInteger(markets)||markets<1||markets>192)message='Choose a duration in 15-minute increments, up to 48 hours.';
+ else if(!Number.isInteger(markets)||markets<3||markets>192)message='Choose 45 minutes to 48 hours in 15-minute increments.';
  else if(required>10000)message=markets+' markets at '+money(budget)+' exceed the $100 paper ceiling.';
  else if(required>Math.min(limit,available??0))message=markets+' markets need '+money(required)+' per account. Increase the session limit, shorten the session, or lower the trade amount.';
  else message=markets+' markets · '+money(required)+' required per account at the selected trade amount.';
  set('comparisonPlan',message);
  start.disabled=realView||pending||!p||typeof available!=='number'||running||!!position||
-     !Number.isInteger(budget)||budget<1||!Number.isInteger(limit)||limit>10000||budget>limit||!Number.isInteger(markets)||markets<1||markets>192||required>Math.min(limit,available,10000);
+     !Number.isInteger(budget)||budget<1||!Number.isInteger(limit)||limit>10000||budget>limit||!Number.isInteger(markets)||markets<3||markets>192||required>Math.min(limit,available,10000);
  duration.disabled=running;
  amount.disabled=running;
  limitField.disabled=running;

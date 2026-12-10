@@ -12,8 +12,15 @@ class DemoEngine:
         self.traded = set()
         self.analysis = {}
         self.equity_samples = []
-        self.session_id = "initial"
         self.service_config = None
+
+    @property
+    def session_id(self):
+        return self.ledger.session_id
+
+    @session_id.setter
+    def session_id(self, value):
+        self.ledger.session_id = value
 
     def step(self, ticker, probability, quotes, budget, limit, age, remaining, *, execution=None, allow_fallback=False, audit=None, observed_at=None):
         if self.position:

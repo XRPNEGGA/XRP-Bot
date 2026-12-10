@@ -139,7 +139,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(restored.ledger.cash, cash)
         self.assertEqual(len(restored.history), 1)
         events = self.service.history_response("/paper-history", {"account":["baseline"],"kind":["all"]})["rows"]
-        events = [event for event in events if event.get("order_id") == "R"]
+        events = [event for event in events if event.get("order_id") == "R" and event["type"].startswith("reservation")]
         self.assertEqual({event["type"] for event in events},
                          {"reservation", "reservation_fill", "reservation_release"})
         self.assertTrue(all(event["net_cash"] == 0 for event in events))

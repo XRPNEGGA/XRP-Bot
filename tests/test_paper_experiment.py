@@ -38,12 +38,12 @@ class PaperExperimentTests(unittest.TestCase):
         self.experiment.accounts["selective"].ledger.cash = 1900
         with self.assertRaisesRegex(ValueError, "19.00"):
             self.experiment.plan(60, 500, 2000)
-        self.experiment.start(15, 500, 500, now=700)
+        self.experiment.start(45, 500, 1500, now=700)
         self.assertEqual(self.experiment.report(now=701)["status"], "scheduled")
 
     @patch("paper_experiment.live_probabilities")
     def test_advances_consecutive_windows_with_separate_balances(self, predictions):
-        self.experiment.start(30, 500, 1000, now=700)
+        self.experiment.start(45, 500, 1500, now=700)
         predictions.return_value = {"A": .52}
 
         def settle(ticker):
@@ -64,18 +64,18 @@ class PaperExperimentTests(unittest.TestCase):
         self.assertTrue(all(a.position["ticker"] == "B" for a in self.experiment.accounts.values()))
         self.assertNotEqual(self.experiment.accounts["every_market"].ledger.cash,
                             self.experiment.accounts["selective"].ledger.cash)
-        cycle("C", 2700, 2701)
-        report = self.experiment.report(now=2701)
+        cycle("C", 3600, 3601)
+        report = self.experiment.report(now=3601)
         self.assertEqual(report["status"], "complete")
         self.assertEqual(report["observed"], 2)
         every, selective = (report["accounts"][name] for name in ("every_market", "selective"))
-        self.assertEqual((every["completed"], every["lower_confidence"], every["participation"]), (2, 1, 100))
+        self.assertEqual((every["completed"], every["lower_confidence"], every["participation"]), (2, 1, 66.7))
         self.assertLess(every["lower_confidence_net"], 0)
-        self.assertEqual((selective["completed"], selective["skipped"], selective["participation"]), (1, 1, 50))
+        self.assertEqual((selective["completed"], selective["skipped"], selective["participation"]), (1, 2, 33.3))
 
     @patch("paper_experiment.live_probabilities", return_value={"A": .52})
     def test_fallback_does_not_bypass_freshness_or_fill_depth(self, predictions):
-        self.experiment.start(15, 500, 500, now=700)
+        self.experiment.start(45, 500, 1500, now=700)
         snapshot = market("A", 900, 1700)
         self.experiment.cycle(None, snapshot, settle_market=lambda _: None, clock=lambda: 1760,
                               execution=simulated_fill)
@@ -89,7 +89,7 @@ class PaperExperimentTests(unittest.TestCase):
 
     @patch("paper_experiment.live_probabilities", return_value={"A": .80, "B": .80})
     def test_never_reenters_same_slot_even_after_restart(self, predictions):
-        self.experiment.start(15, 500, 700, now=700)
+        self.experiment.start(45, 500, 1500, now=700)
         kw = {"settle_market": lambda _: None, "execution": simulated_fill}
         self.experiment.cycle(None, market("A", 900, 1000), clock=lambda: 1000, **kw)
         for account in self.experiment.accounts.values():
@@ -101,11 +101,11 @@ class PaperExperimentTests(unittest.TestCase):
 
     def test_comparison_control_keeps_default_ledger_and_real_mode_untouched(self):
         service = PaperService(self.path, "x" * 32)
-        state = service.control({"action": "start_comparison", "minutes": 15, "budget": 500, "limit": 500})
+        state = service.control({"action": "start_comparison", "minutes": 45, "budget": 500, "limit": 1500})
         self.assertFalse(service.engine.active)
         self.assertEqual(state["cash"], 10000)
         self.assertTrue(state["real_mode_locked"])
-        self.assertEqual(state["comparison"]["markets"], 1)
+        self.assertEqual(state["comparison"]["markets"], 3)
         self.assertEqual(service.control({"action": "stop_comparison"})["comparison"]["status"], "stopped")
 
     def test_headless_worker_processes_paper_comparison_without_dashboard(self):
@@ -115,7 +115,7 @@ class PaperExperimentTests(unittest.TestCase):
         service = PaperService(self.path, "x" * 32)
         current = int(time.time() // 900) * 900
         now = current + 120
-        service.experiment.start(15, 500, 500, now=current-1)
+        service.experiment.start(45, 500, 1500, now=current-1)
         snapshot = market("A", current, now)
         from functools import partial
         with (
