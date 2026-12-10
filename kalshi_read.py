@@ -6,7 +6,7 @@ import time
 import requests
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ed25519, padding, rsa
 
 from market_analysis import KALSHI_BASE_URL
 
@@ -36,7 +36,7 @@ def load_key(key_id, key_file):
         raise ReadFailure("not_configured" if not key_id and not key_file else "incomplete_configuration")
     try:
         key = serialization.load_pem_private_key(Path(key_file).read_bytes(), password=None)
-        if isinstance(key, rsa.RSAPrivateKey):
+        if isinstance(key, (rsa.RSAPrivateKey, ed25519.Ed25519PrivateKey)):
             return key
     except (OSError, TypeError, ValueError, UnsupportedAlgorithm):
         pass
@@ -47,11 +47,15 @@ def signed_get(key_id, key, path, params=None):
     if path != BALANCE_PATH and path not in ROUTES:
         raise ValueError("Unsupported read route")
     timestamp = str(time.time_ns() // 1_000_000)
-    signature = key.sign(
-        (timestamp + "GET/trade-api/v2" + path).encode(),
-        padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.DIGEST_LENGTH),
-        hashes.SHA256(),
-    )
+    message = (timestamp + "GET/trade-api/v2" + path).encode()
+    if isinstance(key, ed25519.Ed25519PrivateKey):
+        signature = key.sign(message)
+    else:
+        signature = key.sign(
+            message,
+            padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=padding.PSS.DIGEST_LENGTH),
+            hashes.SHA256(),
+        )
     try:
         with requests.get(
             KALSHI_BASE_URL + path, params=params,
