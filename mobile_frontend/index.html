@@ -21,8 +21,9 @@ input:focus-visible,select:focus-visible{outline:2px solid #A78BFA;outline-offse
 #status[data-phase=active],#status[data-phase=managing]{color:#36EBA6}#status[data-phase=error],#status[data-phase=stopping],#status[data-phase=connection_interrupted]{color:#FF7692}
 #workerTasks{color:#777786}.trade-result{font-weight:700}.trade-breakdown{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;padding:6px 0}.trade-breakdown p{margin:0}
 html,body{height:100%;margin:0;overflow:hidden}main{height:100%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior-y:contain}.portfolio-list{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-y}#comparisonMinutes{font-size:16px}
+#comparisonControls[hidden]{display:none!important}
 </style></head><body><main><header><svg class="logo" viewBox="0 0 48 48"><path d="M3 3L17 19Q24 25 31 19L45 3M3 45L17 29Q24 23 31 29L45 45" fill="none" stroke="currentColor" stroke-width="5"/></svg><div><strong>XRP Trading Bot</strong><small>Kalshi 15-Minute Markets</small></div><span class="badge" id="viewBadge">◆ Demo</span></header><div class="card split"><span id="balanceLabel">Virtual cash balance</span><strong id="balance">—</strong></div>
-<section class="screen" id="Control"><div class="heading"><span class="icon" data-icon="target"></span><div><h1>Control</h1><p>Set your trade amount, spending limit,<br> and activate the bot.</p></div></div><div class="grid"><div class="card"><div class="label">◉ Trade Amount</div><div class="sub">Per Trade (USD)</div><div class="step"><span aria-hidden="true">$</span><input id="amount" aria-label="Trade amount in dollars" inputmode="decimal" type="text" value="5.00"></div></div><div class="card"><div class="label" style="color:#A78BFA">▣ Spending Limit</div><div class="sub">Per Session (USD)</div><div class="step"><span aria-hidden="true">$</span><input id="limit" aria-label="Spending limit in dollars" inputmode="decimal" type="text" value="5.00"></div></div></div><div class="card split"><div><div class="label">◷ Next Contract (XRP)</div><p>XRP in 15 Minutes</p></div><div class="center"><small>Time Left</small><div class="clock" id="clock">—:—</div></div></div><div class="card"><h2>Outcome Probabilities</h2><div class="grid"><div class="prob yes">YES<b id="yes">—</b></div><div class="prob no">NO<b id="no">—</b></div></div><p class="muted">Market-implied probabilities</p></div><div class="card"><label for="comparisonMinutes">Session duration (minutes)</label><input id="comparisonMinutes" type="number" inputmode="numeric" min="45" max="2880" step="15" value="60"><p class="muted">45 minutes to 48 hours · 15-minute increments</p></div><button class="activate" id="activate">▶ Activate Bot</button><p class="center muted" id="sessionCard"><span id="status">Waiting for worker status.</span><span id="sessionTiming" hidden> · <span id="sessionTime"></span><span id="sessionDetail"></span><span id="sessionMarket"></span></span></p><p class="center muted" id="workerTasks"></p><div class="card"><div class="row split"><span>Paper session spending</span><strong id="sessionSpent">—</strong></div><button class="activate" id="newSession" disabled>Start New Paper Session</button></div><div class="card" id="comparisonControls">
+<section class="screen" id="Control"><div class="heading"><span class="icon" data-icon="target"></span><div><h1>Control</h1><p>Set your trade amount, spending limit,<br> and activate the bot.</p></div></div><div class="grid"><div class="card"><div class="label">◉ Trade Amount</div><div class="sub">Per Trade (USD)</div><div class="step"><span aria-hidden="true">$</span><input id="amount" aria-label="Trade amount in dollars" inputmode="decimal" type="text" value="5.00"></div></div><div class="card"><div class="label" style="color:#A78BFA">▣ Spending Limit</div><div class="sub">Per Session (USD)</div><div class="step"><span aria-hidden="true">$</span><input id="limit" aria-label="Spending limit in dollars" inputmode="decimal" type="text" value="5.00"></div></div></div><div class="card split"><div><div class="label">◷ Next Contract (XRP)</div><p>XRP in 15 Minutes</p></div><div class="center"><small>Time Left</small><div class="clock" id="clock">—:—</div></div></div><div class="card"><h2>Outcome Probabilities</h2><div class="grid"><div class="prob yes">YES<b id="yes">—</b></div><div class="prob no">NO<b id="no">—</b></div></div><p class="muted">Market-implied probabilities · <span id="controlQuoteStatus">Waiting for public quotes</span></p></div><div class="card"><label for="comparisonMinutes">Session duration (minutes)</label><input id="comparisonMinutes" type="number" inputmode="numeric" min="45" max="2880" step="15" value="60"><p class="muted">45 minutes to 48 hours · 15-minute increments</p></div><button class="activate" id="activate">▶ Activate Bot</button><p class="center muted" id="sessionCard"><span id="status">Waiting for worker status.</span><span id="sessionTiming" hidden> · <span id="sessionTime"></span><span id="sessionDetail"></span><span id="sessionMarket"></span></span></p><p class="center muted" id="workerTasks"></p><div class="card"><div class="row split"><span>Paper session spending</span><strong id="sessionSpent">—</strong></div><button class="activate" id="newSession" disabled>Start New Paper Session</button></div><div class="card" id="comparisonControls" hidden>
  <h2>Every Market comparison</h2>
  <label for="primaryStrategy">Primary paper account view</label>
  <select id="primaryStrategy"><option value="baseline">Baseline</option><option value="every_market">Every Market</option><option value="selective">Selective</option></select>
@@ -575,7 +576,7 @@ function renderPaper(p){
  };
  set('kalshiConnection',kalshiStatus[p?.kalshi_account_status]??'Kalshi account check unavailable');
  const baselineBusy=['initializing','ready','active'].includes(p?.baseline_clock?.phase);
- document.getElementById('activate').textContent=(active||baselineBusy)?'■ Deactivate':p?.history?.length?'▶ Trade Again':'▶ Activate Bot';
+ document.getElementById('activate').textContent=(active||baselineBusy)?'■ Deactivate Bot':'▶ Activate Bot';
  const phase=p?.worker?.phase;
  const phases={standby:'Sleeping / Standby',starting:'Starting',loading_history:'Loading Historical Data',connecting:'Connecting',
   analyzing:'Analyzing Markets',active:'Active · simulated trading',managing:'Managing Position',stopping:p?.live_trade?.positions?.length?'Stopping — Managing Open Position':'Stopping',
@@ -584,7 +585,7 @@ function renderPaper(p){
  const statusNode=document.getElementById('status');statusNode.dataset??={};statusNode.dataset.phase=phase??'standby';
  set('workerTasks',p?.worker?Object.entries({monitoring:'Market monitoring',predictions:'Predictions',execution:'Paper execution',recording:'Quote recording'})
   .map(([key,label])=>label+' '+(p.worker[key]?'running':'paused')).join(' · '):'');
- document.getElementById('activate').classList?.toggle('deactivate',active);
+ document.getElementById('activate').classList?.toggle('deactivate',active||baselineBusy);
  const money=c=>Number.isFinite(c)?'$'+(c/100).toFixed(2):'—';
  renderAccountMode(p);
  set('sessionSpent',money(p?.spent));
@@ -658,7 +659,7 @@ function syncMarketView(){
  marketsRequested=visible;
  setLiveVisibility(visible);
  send('streamlit:setComponentValue',{dataType:'json',value:{id:Date.now()+'-market-'+Math.random(),read:'markets',visible}});
- if(visible)refresh();
+ refresh();
 }
 function send(type,extra={}){window.parent.postMessage({isStreamlitMessage:true,type,...extra},'*');}
 let clockSample=null, clockReceived=0;
@@ -707,7 +708,7 @@ function renderCountdown(){
  set('sessionTime',showTime?clockText(seconds):phase==='stopping'?'00:00':'–:–');
 }
 setInterval(renderCountdown,500);
-window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.type!=='streamlit:render')return;snapshot=e.data.args.snapshot;receiveCountdown(e.data.args.paper?.countdown);ownerBalance=e.data.args.can_view_kalshi_balance===true;kalshiBalance=ownerBalance?e.data.args.kalshi_balance_cents:null;kalshiPortfolio=ownerBalance?e.data.args.kalshi_portfolio:null;receiveHistory(e.data.args.history_reply);renderPaper(e.data.args.paper);renderComparison(e.data.args.paper);if(typeof e.data.args.control_error==='string')set('comparisonStatus',e.data.args.control_error);else if(e.data.args.control_error)set('status','Worker did not confirm the request. Check the latest session state before retrying.');refresh();});
+window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.type!=='streamlit:render')return;if(e.data.args.snapshot?.markets?.length)snapshot=e.data.args.snapshot;receiveCountdown(e.data.args.paper?.countdown);ownerBalance=e.data.args.can_view_kalshi_balance===true;kalshiBalance=ownerBalance?e.data.args.kalshi_balance_cents:null;kalshiPortfolio=ownerBalance?e.data.args.kalshi_portfolio:null;receiveHistory(e.data.args.history_reply);renderPaper(e.data.args.paper);renderComparison(e.data.args.paper);if(typeof e.data.args.control_error==='string')set('comparisonStatus',e.data.args.control_error);else if(e.data.args.control_error)set('status','Worker did not confirm the request. Check the latest session state before retrying.');refresh();});
 async function getKalshi(){if(!snapshot||!Array.isArray(snapshot.markets)||Date.now()-snapshot.fetched_at>30000)throw Error('Stale or unavailable server feed');return snapshot;}
 function applyInstallMetadata(){
  try{
@@ -742,14 +743,6 @@ function binanceCloses(candles, now){
 
 async function refresh(){
  if(refreshing||document.hidden)return;
- if(document.getElementById('Markets').hidden){
-  const live=latestPaper?.live_trade?.market;
-  if(live?.closes_at&&Number.isFinite(live.midpoint)&&Date.now()/1000-(live.observation??0)<=10){
-   if(end!==live.closes_at*1000){end=live.closes_at*1000;expiryRequested=false;lastSecond=null;}
-   set('yes',live.midpoint.toFixed(1)+'%');set('no',(100-live.midpoint).toFixed(1)+'%');tick();
-  }else{end=0;set('clock','—:—');set('yes','—');set('no','—');}
-  return;
- }
  refreshing=true;try{const data=await getKalshi();const now=Date.now();const m=data.markets.filter(m=>Date.parse(m.open_time)<=now&&Date.parse(m.close_time)>now).sort((a,b)=>Date.parse(a.close_time)-Date.parse(b.close_time))[0];if(!m)throw Error();const nextEnd=Date.parse(m.close_time);if(nextEnd!==end){end=nextEnd;expiryRequested=false;lastSecond=null;}tick();const ask=m.yes_ask_dollars??(m.yes_ask==null?null:Number(m.yes_ask)/100),bid=m.yes_bid_dollars??(m.yes_bid==null?null:Number(m.yes_bid)/100);const a=Number(ask),b=Number(bid);if(ask==null||bid==null||!Number.isFinite(a)||!Number.isFinite(b)||b<0||a>1||b>a)throw Error();const p=(a+b)*50;set('yes',p.toFixed(1)+'%');set('no',(100-p).toFixed(1)+'%');set('marketQuote','YES '+p.toFixed(1)+'% · NO '+(100-p).toFixed(1)+'%');
 const threshold=m.floor_strike;
 const percent=(side,kind)=>{
@@ -759,7 +752,7 @@ const percent=(side,kind)=>{
 document.getElementById('marketContractDetails').hidden=false;
 set('marketContractDetails',' · '+(typeof threshold==='number'&&Number.isFinite(threshold)?'Settlement threshold $'+threshold.toFixed(4):'Settlement threshold unavailable')+
  ' · '+Math.max(0,Math.ceil((nextEnd-now)/1000))+'s remaining · Public bid / ask · YES '+percent('yes','bid')+' / '+percent('yes','ask')+
- ' · NO '+percent('no','bid')+' / '+percent('no','ask'));set('quoteSource',Date.now()-data.fetched_at>6000?'Cached public quote':'Live public quote');}catch{if(!end)set('clock','—:—');set('yes','—');set('no','—');set('marketQuote',snapshot?.fetched_at&&Date.now()-snapshot.fetched_at>30000?'Stale':'Unavailable');set('quoteSource','Public market data · view only');set('marketContractDetails','');document.getElementById('marketContractDetails').hidden=true}refreshing=false;
+ ' · NO '+percent('no','bid')+' / '+percent('no','ask'));set('quoteSource',Date.now()-data.fetched_at>6000?'Cached public quote':'Live public quote');set('controlQuoteStatus',Date.now()-data.fetched_at>6000?'Cached quote':'Live public quote');}catch{set('controlQuoteStatus','Quote unavailable or stale');if(!end||end<=Date.now())set('clock','—:—');set('yes','—');set('no','—');set('marketQuote',snapshot?.fetched_at&&Date.now()-snapshot.fetched_at>30000?'Stale':'Unavailable');set('quoteSource','Public market data · view only');set('marketContractDetails','');document.getElementById('marketContractDetails').hidden=true}refreshing=false;
 }
 refresh();setInterval(refresh,5000);setInterval(()=>{if(watched)renderContract()},1000);
 const PRICE_WINDOW=60000,PRICE_FRESH=12000;
