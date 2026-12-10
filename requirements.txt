@@ -3,3 +3,6 @@ streamlit>=1.36.0
 requests
 cryptography
 plotly
+
+# Public market-data recorder for the opt-in shared-worker pilot
+websockets>=15,<18
