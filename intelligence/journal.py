@@ -44,19 +44,20 @@ def orderbook(payload):
 def read(journal, start, end, predictions=None):
     predictions = predictions or {}
     markets, points, rejected, invalid = {},[],0,set()
+    seen_books = set()
     with closing(sqlite3.connect(Path(journal).resolve().as_uri()+"?mode=ro",uri=True)) as db:
         events = db.execute("""SELECT kind,ticker,source_ms,receipt_ms,payload FROM events
-                             WHERE kind IN ('market','book','settlement') AND receipt_ms<? ORDER BY id""",
+                             WHERE kind IN ('market','book','settlement') AND receipt_ms<? ORDER BY receipt_ms,id""",
                             (int(end*1000),))
-        last = 0
         for kind,ticker,source,receipt,raw in events:
-            if (not ticker.startswith(SERIES) or receipt<last or
+            if (not ticker.startswith(SERIES) or
                     source is not None and source>receipt):
                 rejected+=1
                 continue
-            last = receipt
             p = json.loads(raw)
             now = receipt/1000
+            if ticker in invalid:
+                continue
             if kind=="market":
                 try:
                     opened,closed = utc(p["open_time"]),utc(p["close_time"])
@@ -93,13 +94,16 @@ def read(journal, start, end, predictions=None):
                 continue
             request = number(p.get("request_ms"))
             if (not market["opened"]<=now<market["close"] or request is None or
-                    not 0<=receipt-request<=2500):
+                    not market["opened"]*1000<=request<=receipt or receipt-request>2500 or
+                    source is not None and not request<=source<=receipt):
                 rejected+=1
                 continue
             book = orderbook(p)
-            if book is None:
+            key = (ticker,request)
+            if book is None or key in seen_books:
                 rejected+=1
                 continue
+            seen_books.add(key)
             bid,ask,_=book["YES"]
             remaining = market["close"]-now
             mid = (bid+ask)/200
