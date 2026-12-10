@@ -680,7 +680,7 @@ window.addEventListener('pageshow',()=>{tick();refresh();});
 let snapshot=null;
 let marketsRequested=null;
 function syncMarketView(){
- const visible=!document.hidden&&!document.getElementById('Markets').hidden;
+ const visible=!document.hidden;
  if(visible===marketsRequested)return;
  marketsRequested=visible;
  setLiveVisibility(visible);
@@ -911,6 +911,8 @@ function setLiveVisibility(visible){
  liveVisible=visible;
  if(visible){
    priceAbort=new AbortController();
+   prices=prices.filter(point=>Date.now()-point.source<=PRICE_WINDOW);
+   if(!prices.length){document.getElementById('chart').replaceChildren();delete document.getElementById('chart').dataset.drawn;set('price','—');}
    openPrices();paintPrice();maintainPrices();
    pricePoll=setInterval(maintainPrices,1000);
  }else{
@@ -921,9 +923,7 @@ function setLiveVisibility(visible){
    if(socket)socket.close();
    priceAbort?.abort();priceAbort=null;
    priceConnected=false;priceFailures=0;priceUnavailable=false;lastFallback=lastMinuteRead=0;
-   prices=[];
-   const svg=document.getElementById('chart');svg.replaceChildren();delete svg.dataset.drawn;
-   set('price','—');set('change','Waiting for completed candles');
+   paintPrice();
  }
 }
 window.addEventListener('pagehide',()=>{setLiveVisibility(false);marketsRequested=null;});
