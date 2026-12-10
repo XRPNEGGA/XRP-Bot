@@ -1,6 +1,7 @@
 import logging
 import math
 import time
+from contextvars import ContextVar
 from bisect import bisect_right
 from datetime import datetime, timezone
 
@@ -22,6 +23,18 @@ MIN_BINANCE_COVERAGE = 0.90
 TIMEOUT = 20
 
 session = requests.Session()
+history_stop = ContextVar("history_stop", default=None)
+
+
+class CollectionCancelled(Exception):
+    pass
+
+
+def check_history_stop():
+    stop = history_stop.get()
+    if stop is not None and stop.is_set():
+        raise CollectionCancelled
+    return stop
 
 
 def to_timestamp(value):
@@ -43,6 +56,7 @@ def to_timestamp(value):
 def _get_json(url, params=None):
     """GET with bounded retries for rate limits and temporary server errors."""
     for attempt in range(4):
+        stop = check_history_stop()
         response = session.get(url, params=params, timeout=TIMEOUT)
         if response.status_code == 429 or response.status_code >= 500:
             if attempt == 3:
@@ -57,7 +71,10 @@ def _get_json(url, params=None):
                 response.status_code,
                 delay
             )
-            time.sleep(delay)
+            if stop is None:
+                time.sleep(delay)
+            elif stop.wait(delay):
+                raise CollectionCancelled
             continue
         response.raise_for_status()
         return response.json()
@@ -124,15 +141,18 @@ def get_historical_markets(lookback_days=LOOKBACK_DAYS):
         start_ts
     )
 
-    # Kalshi moves older settled markets to its historical endpoint. Query it
-    # only when the live endpoint has no in-window resolved markets; this
-    # avoids a redundant archive scan when the live endpoint covers the window.
+    # Markets can be split across both tiers within the same lookback window.
     archived = []
-    if not live:
-        logging.warning(
-            "Live market endpoint returned no resolved markets; "
-            "checking archived market history."
-        )
+    needs_archive = not live
+    if live:
+        try:
+            cutoffs = _get_json(f"{KALSHI_BASE}/historical/cutoff")
+            settled_cutoff = to_timestamp(cutoffs.get("market_settled_ts"))
+            needs_archive = settled_cutoff is None or start_ts < settled_cutoff
+        except (requests.RequestException, ValueError):
+            logging.warning("Kalshi archive cutoff unavailable; checking archived markets.")
+            needs_archive = True
+    if needs_archive:
         archived = _get_markets(
             f"{KALSHI_BASE}/historical/markets",
             {"series_ticker": SERIES_TICKER},
@@ -401,10 +421,10 @@ def _aggregate_xrp_window(
 
 def collect_historical_data(lookback_days=LOOKBACK_DAYS):
     """
-    Build one resolved-market row using only data available before expiry.
+    Build resolved-market observations at closed minute boundaries before expiry.
 
-    Features stop 60 seconds before market close to avoid using the final
-    settlement minute or post-expiry information as predictive inputs.
+    Features use the configured pre-close cutoff and one-minute candles.
+    The cutoff excludes the settlement minute and post-expiry data.
     Historical data is rebuilt in memory; nothing is uploaded or persisted.
     """
     logging.info(
@@ -441,82 +461,84 @@ def collect_historical_data(lookback_days=LOOKBACK_DAYS):
     stale_kalshi = 0
 
     for market in markets:
+        check_history_stop()
         ticker = market.get("ticker")
         open_ts = to_timestamp(market.get("open_time"))
         close_ts = to_timestamp(market.get("close_time"))
         if not ticker or open_ts is None or close_ts is None:
             continue
 
-        feature_cutoff_ts = close_ts - FEATURE_LAG_SECONDS
-        if feature_cutoff_ts <= open_ts:
-            continue
-
-        xrp = _aggregate_xrp_window(
-            binance_rows,
-            binance_timestamps,
-            open_ts,
-            feature_cutoff_ts
+        evaluation_times = set(range((open_ts // 60 + 1) * 60, close_ts, 60))
+        evaluation_times.update(
+            close_ts - lag for lag in (FEATURE_LAG_SECONDS, 60) if close_ts - lag > open_ts
         )
-        if xrp is None:
-            missing_binance += 1
-            continue
-
-        candle, candle_ts = _select_candle_at_or_before(
-            kalshi_rows.get(ticker, []),
-            feature_cutoff_ts
-        )
-        if candle is None:
-            missing_kalshi += 1
-            candle = {}
-        elif feature_cutoff_ts - candle_ts > 180:
-            stale_kalshi += 1
-
-        price = _close_value(candle, "price")
-        bid = _close_value(candle, "yes_bid")
-        ask = _close_value(candle, "yes_ask")
-
-        try:
-            kalshi_price = float(price) if price is not None else None
-            yes_bid = float(bid) if bid is not None else None
-            yes_ask = float(ask) if ask is not None else None
-            volume_value = candle.get("volume_fp", candle.get("volume"))
-            kalshi_volume = float(volume_value or 0)
-        except (TypeError, ValueError):
-            logging.warning(
-                "Malformed Kalshi 1-minute candle for %s; "
-                "keeping the row with missing Kalshi features.",
-                ticker
+        for feature_cutoff_ts in sorted(evaluation_times):
+            xrp = _aggregate_xrp_window(
+                binance_rows,
+                binance_timestamps,
+                open_ts,
+                feature_cutoff_ts
             )
-            kalshi_price = None
-            yes_bid = None
-            yes_ask = None
-            kalshi_volume = None
+            if xrp is None:
+                missing_binance += 1
+                continue
 
-        dataset.append({
-            "market_ticker": ticker,
-            "feature_timestamp": feature_cutoff_ts,
-            "market_open_ts": open_ts,
-            "market_close_ts": close_ts,
-            **xrp,
-            "yes_bid": yes_bid,
-            "yes_ask": yes_ask,
-            "kalshi_price": kalshi_price,
-            "kalshi_volume": kalshi_volume,
-            "kalshi_candle_timestamp": candle_ts,
-            "kalshi_candle_age_seconds": (
-                feature_cutoff_ts - candle_ts
-                if candle_ts is not None
-                else None
-            ),
-            "kalshi_candle_available": candle_ts is not None,
-            "strike_type": market.get("strike_type"),
-            "floor_strike": market.get("floor_strike"),
-            "cap_strike": market.get("cap_strike"),
-            "outcome": market.get("result"),
-            "expiration_value": market.get("expiration_value"),
-            "settlement_value": market.get("settlement_value_dollars"),
-            "settlement_ts": to_timestamp(market.get("settlement_ts"))
-        })
+            candle, candle_ts = _select_candle_at_or_before(
+                kalshi_rows.get(ticker, []),
+                feature_cutoff_ts
+            )
+            if candle is None:
+                missing_kalshi += 1
+                candle = {}
+            elif feature_cutoff_ts - candle_ts > 180:
+                stale_kalshi += 1
+
+            price = _close_value(candle, "price")
+            bid = _close_value(candle, "yes_bid")
+            ask = _close_value(candle, "yes_ask")
+
+            try:
+                kalshi_price = float(price) if price is not None else None
+                yes_bid = float(bid) if bid is not None else None
+                yes_ask = float(ask) if ask is not None else None
+                volume_value = candle.get("volume_fp", candle.get("volume"))
+                kalshi_volume = float(volume_value) if volume_value is not None else None
+            except (TypeError, ValueError):
+                logging.warning(
+                    "Malformed Kalshi 1-minute candle for %s; "
+                    "keeping the row with missing Kalshi features.",
+                    ticker
+                )
+                kalshi_price = None
+                yes_bid = None
+                yes_ask = None
+                kalshi_volume = None
+
+            dataset.append({
+                "market_ticker": ticker,
+                "feature_timestamp": feature_cutoff_ts,
+                "market_open_ts": open_ts,
+                "market_close_ts": close_ts,
+                **xrp,
+                "yes_bid": yes_bid,
+                "yes_ask": yes_ask,
+                "kalshi_price": kalshi_price,
+                "kalshi_volume": kalshi_volume,
+                "kalshi_candle_timestamp": candle_ts,
+                "kalshi_candle_age_seconds": (
+                    feature_cutoff_ts - candle_ts
+                    if candle_ts is not None
+                    else None
+                ),
+                "kalshi_candle_available": candle_ts is not None,
+                "strike_type": market.get("strike_type"),
+                "floor_strike": market.get("floor_strike"),
+                "cap_strike": market.get("cap_strike"),
+                "outcome": market.get("result"),
+                "expiration_value": market.get("expiration_value"),
+                "settlement_value": market.get("settlement_value_dollars"),
+                "settlement_ts": to_timestamp(market.get("settlement_ts")) or to_timestamp(market.get("updated_time"))
+            })
 
     logging.info(
         "Historical collection finished: %s usable pre-expiry observations "
@@ -533,8 +555,7 @@ def collect_historical_data(lookback_days=LOOKBACK_DAYS):
         stale_kalshi
     )
     logging.info(
-        "Predictive feature cutoff: %s seconds before market close; "
-        "Binance/Kalshi candle interval: 1 minute.",
+        "Historical evaluation interval: 1 minute; fixed references: %s and 60 seconds before close.",
         FEATURE_LAG_SECONDS
     )
     return dataset

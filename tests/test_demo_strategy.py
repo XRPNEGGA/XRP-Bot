@@ -13,7 +13,10 @@ class StrategyTests(unittest.TestCase):
     def test_stale(self):
         self.assertIsNone(choose_entry(.8,self.quotes,500,11,300))
     def test_expiry(self):
-        self.assertIsNone(choose_entry(.8,self.quotes,500,1,89))
+        self.assertEqual(choose_entry(.8,self.quotes,500,1,89)[1], "YES")
+        self.assertEqual(choose_entry(.8,self.quotes,500,1,.25)[1], "YES")
+        self.assertIsNone(choose_entry(.8,self.quotes,500,1,0))
+        self.assertIsNone(choose_entry(.8,self.quotes,500,1,-1))
     def test_budget(self):
         self.assertIsNone(choose_entry(.8,self.quotes,1,1,300))
     def test_exit(self):

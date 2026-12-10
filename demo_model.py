@@ -9,12 +9,16 @@ class PaperProbabilityModel:
 
     def fit(self, rows, now):
         self.fitted = None
-        eligible = [r for r in rows if isinstance(r.get("market_close_ts"), (int,float))
-                    and isinstance(r.get("feature_timestamp"), (int,float))
-                    and r["market_close_ts"] < now
-                    and r["market_close_ts"]-r["feature_timestamp"] == FEATURE_LAG_SECONDS]
+        eligible = [
+            row for row in rows
+            if isinstance(row.get("market_close_ts"), (int, float))
+            and isinstance(row.get("feature_timestamp"), (int, float))
+            and row["market_close_ts"] - row["feature_timestamp"] == FEATURE_LAG_SECONDS
+            and isinstance(row.get("settlement_ts", row["market_close_ts"]), (int, float))
+            and max(row["market_close_ts"], row.get("settlement_ts", row["market_close_ts"])) < now
+        ]
         prepared = _prepare_rows(eligible)
-        if len(prepared) < 50 or len({r["label"] for r in prepared}) != 2:
+        if len(prepared) < 50 or len({row["label"] for row in prepared}) != 2:
             return False
         pre = _fit_preprocessor(prepared)
         matrix = [v[:4] for v in _transform(prepared,pre)]
@@ -27,10 +31,12 @@ class PaperProbabilityModel:
         try:
             feature = row["feature_timestamp"]
             close = row["market_close_ts"]
+            opened = row["market_open_ts"]
             last = row["binance_last_candle_timestamp"]
-            if not all(math.isfinite(x) for x in (feature,close,last,now)):
+            if not all(math.isfinite(x) for x in (opened,feature,close,last,now)):
                 return None
-            if close-feature != FEATURE_LAG_SECONDS or not 0 <= now-feature <= 10 or not 0 <= feature-last <= 60:
+            if not (opened < last <= feature <= now < close
+                    and now-feature <= 10 and now-last <= 60):
                 return None
             vector = _features(row)
             if vector is None or row.get("xrp_volume") is None:
