@@ -143,27 +143,38 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(post(active=False).status_code, 200)
         self.assertEqual(post(action="new_session", spent=466).status_code, 400)
         engine.settle("A", "YES")
+        previous = self.service.state()
         reactivated = post(active=True, budget=500, limit=500).json()
-        self.confirm_window()
-        self.assertEqual(reactivated["spent"], 466)
+        self.assertEqual(reactivated["spent"], 0)
+        self.assertEqual(reactivated["cash"], previous["cash"])
+        self.assertEqual(reactivated["history"], previous["history"])
         self.assertEqual(len(reactivated["history"]), 1)
-        engine.step("B", .8, quotes, 500, 500, 0, 120)
-        self.assertIsNone(engine.position)
-        self.assertEqual(post(active=False).status_code, 200)
-        self.assertEqual(post(action="new_session", spent=0).status_code, 400)
-        reset = post(action="new_session", spent=466).json()
-        self.assertEqual(reset["spent"], 0)
-        self.assertEqual(reset["cash"], reactivated["cash"])
-        self.assertEqual(reset["history"], reactivated["history"])
-        self.assertFalse(reset["active"])
         restored = load(self.service.path)
         self.assertEqual(restored.ledger.spent, 0)
         self.assertEqual(restored.traded, {"A"})
         self.assertEqual(len(restored.history), 1)
-        self.assertEqual(post(action="new_session", spent=466).status_code, 400)
+        self.confirm_window()
+        engine.step("B", .8, quotes, 500, 500, 0, 120)
+        self.assertIsNotNone(engine.position)
+        self.assertLessEqual(engine.ledger.spent, 500)
+        self.assertEqual(post(active=False).status_code, 200)
+        engine.settle("B", "YES")
         self.assertEqual(post(active=True, budget=10000, limit=10000).status_code, 200)
         self.assertEqual(post(active=False).status_code, 200)
         self.assertEqual(post(active=True, budget=10000, limit=10001).status_code, 400)
+
+    def test_activation_reset_rolls_back_if_save_fails(self):
+        engine = self.service.engine
+        engine.ledger.spent = 125
+        old_id, old_config = engine.session_id, engine.service_config
+        with patch("demo_service.save", side_effect=OSError("disk unavailable")):
+            response = requests.post(self.url + "/control", headers=self.headers,
+                json={"action":"activate_session","minutes":45,"budget":500,"limit":500}, timeout=3)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(engine.ledger.spent, 125)
+        self.assertEqual(engine.session_id, old_id)
+        self.assertEqual(engine.service_config, old_config)
+        self.assertFalse(engine.active)
 
     def test_new_session_preserves_spending_if_save_fails(self):
         self.service.engine.ledger.spent = 125
