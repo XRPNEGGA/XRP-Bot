@@ -180,6 +180,17 @@ def owner_account():
     [data-testid="stForm"] [data-testid="stTextInput"] button, [data-testid="stForm"] [data-testid="stTextInput"] button svg {background:#0D0E13!important;color:#A78BFA!important}
     [data-testid="stForm"] [data-testid="stTextInput"] input {padding-left:36px!important;background:#0D0E13 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A78BFA' stroke-width='2'%3E%3Crect x='5' y='10' width='14' height='11' rx='2'/%3E%3Cpath d='M8 10V7a4 4 0 0 1 8 0v3M12 14v3'/%3E%3C/svg%3E") no-repeat 12px center / 16px!important}
     [data-testid="stForm"] [data-baseweb="input"]::before {display:none!important}
+    
+    [data-testid="stMainBlockContainer"]:has(.xrp-login-title) {width:100%!important;max-width:430px!important;justify-content:stretch!important;grid-template-columns:minmax(0,1fr)!important}
+    [data-testid="stMainBlockContainer"]:has(.xrp-login-title) [data-testid="stVerticalBlock"]:has(.xrp-login-title) {width:100%!important;min-width:0!important}
+    .xrp-login-title {margin-bottom:24px!important;font-weight:600!important}
+    [data-testid="stForm"] {width:100%!important;max-width:none!important;padding:16px!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] {position:relative!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] > div:last-child {position:relative!important;border:1px solid #A78BFA!important;border-radius:9px!important;background:#0D0E13!important;overflow:hidden!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] > div:last-child::after {content:"";position:absolute;left:12px;top:50%;transform:translateY(-50%);width:16px;height:16px;pointer-events:none;background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A78BFA' stroke-width='2'%3E%3Crect x='5' y='10' width='14' height='11' rx='2'/%3E%3Cpath d='M8 10V7a4 4 0 0 1 8 0v3M12 14v3'/%3E%3C/svg%3E")}
+    [data-testid="stForm"] [data-testid="stTextInput"] > div:last-child div {background-color:#0D0E13!important;border-color:transparent!important;box-shadow:none!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] input {background:#0D0E13!important;padding-left:36px!important;font-size:17px!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] button {align-self:stretch!important;height:auto!important;background:#0D0E13!important}
     </style><div class="xrp-login-title">Welcome back!</div>""", unsafe_allow_html=True)
 
     with st.form(
