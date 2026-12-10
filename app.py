@@ -22,6 +22,10 @@ header[data-testid="stHeader"],#MainMenu,footer {display:none}
 .block-container {padding:0!important;max-width:100%!important}
 [data-testid="stVerticalBlock"] {gap:0}
 iframe {display:block;border:0!important}
+.st-key-lock_kalshi_account {padding:4px 12px;max-width:430px;margin:auto;width:100%}
+.st-key-lock_kalshi_account button {background:#151221!important;color:#A78BFA!important;border:1px solid #A78BFA!important;border-radius:12px!important;min-height:36px;box-shadow:0 0 8px #A78BFA33}
+[data-testid="stForm"] {max-width:430px;margin:auto;border-color:#303044!important;background:#151221;border-radius:16px}
+[data-testid="stFormSubmitButton"] button {color:#00CFFF!important;border-color:#00CFFF!important;background:#151221!important}
 </style>""", unsafe_allow_html=True)
 
 mobile = components.declare_component(
