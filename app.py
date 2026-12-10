@@ -161,7 +161,15 @@ def owner_account():
     .stMainBlockContainer:has(.xrp-login-title) {max-width:430px!important;padding:24px!important;min-height:85dvh;display:flex;flex-direction:column;justify-content:center}
     .xrp-login-title {text-align:center;color:#00CFFF;font-size:32px;font-weight:700;margin:0 0 24px}
     [data-testid="stForm"] {padding:20px!important}
-    [data-testid="stFormSubmitButton"] button {width:100%;min-height:48px;border-radius:12px}
+    [data-testid="stForm"] {background:#151221!important;border:1px solid #303044!important;border-radius:16px!important;max-width:382px}
+    [data-testid="stForm"] [data-testid="stWidgetLabel"] p {color:#D0C5E5;font-weight:500}
+    [data-testid="stForm"] [data-baseweb="input"] {background:#0B0C12!important;border:1px solid #A78BFA!important;border-radius:8px!important;min-height:48px}
+    [data-testid="stForm"] input {background:#0B0C12!important;color:#D0C5E5!important}
+    [data-testid="stForm"] input::placeholder {color:#A9A2BA!important}
+    [data-testid="stForm"] [data-baseweb="input"] button {color:#A78BFA!important;background:#0B0C12!important}
+    [data-testid="stFormSubmitButton"] button {width:100%;min-height:48px;border-radius:12px;font-size:16px;font-weight:600}
+    [data-testid="stForm"] [data-testid="stVerticalBlock"] {gap:12px}
+    .xrp-login-title {font-size:30px;margin-bottom:20px}
     </style><div class="xrp-login-title">Welcome back!</div>""", unsafe_allow_html=True)
 
     with st.form(
