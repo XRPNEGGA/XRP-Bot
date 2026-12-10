@@ -73,8 +73,8 @@ class ConnectionTests(unittest.TestCase):
         tree = ast.parse(Path("app.py").read_text())
         node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "private_kalshi_portfolio")
         streamlit = SimpleNamespace(session_state={})
-        request = Mock(return_value={"cash": 12345, "sources": {}})
-        env = {"st": streamlit, "time": SimpleNamespace(monotonic=lambda: 123), "paper_request": request}
+        request = Mock(return_value={"cash": 12345, "status":"connected", "as_of": 120})
+        env = {"st": streamlit, "time": SimpleNamespace(monotonic=lambda: 123, time=lambda: 123), "paper_request": request}
         exec(compile(ast.Module(body=[node], type_ignores=[]), "app.py", "exec"), env)
         private = env["private_kalshi_portfolio"]
         self.assertIsNone(private(False))
@@ -82,5 +82,34 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(private(True)["cash"], 12345)
         self.assertEqual(private(True)["cash"], 12345)
         request.assert_called_once_with("GET", "/kalshi-summary")
+        env["time"].time = lambda: 301
+        self.assertIsNone(private(True))
+        streamlit.session_state.clear()
+        request.return_value = {"status":"access_denied"}
+        self.assertIsNone(private(True))
         self.assertIsNone(private(False))
         self.assertFalse(streamlit.session_state)
+
+    def test_fragment_keeps_confirmed_history_reply_and_clears_private_reply_on_logout(self):
+        from types import SimpleNamespace
+
+        tree = ast.parse(Path("app.py").read_text())
+        node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "dashboard")
+        node.decorator_list = []
+        streamlit = SimpleNamespace(session_state={})
+        owner = Mock(return_value=(False, True))
+        component = Mock()
+        env = {"st":streamlit, "owner_account":owner, "time":SimpleNamespace(monotonic=lambda:10),
+               "mobile":component, "paper_request":Mock(return_value={}),
+               "private_kalshi_balance":Mock(return_value=None), "private_kalshi_portfolio":Mock(return_value=None)}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "app.py", "exec"), env)
+        render = env["dashboard"]
+        reply = {"id":"fixture", "source":"real", "result":{"rows":[]}}
+        streamlit.session_state["history_reply"] = reply
+        render()
+        render()
+        self.assertEqual([call.kwargs["history_reply"] for call in component.call_args_list], [reply, reply])
+        owner.return_value = (False, False)
+        render()
+        self.assertIsNone(component.call_args.kwargs["history_reply"])
+        self.assertNotIn("history_reply", streamlit.session_state)

@@ -78,7 +78,11 @@ def private_kalshi_portfolio(is_owner):
     if not previous or now - previous[0] >= 15:
         previous = (now, paper_request("GET", "/kalshi-summary"))
         st.session_state["kalshi_portfolio"] = previous
-    return previous[1]
+    account = previous[1]
+    if not isinstance(account, dict) or account.get("status") != "connected":
+        return None
+    as_of = account.get("as_of")
+    return account if type(as_of) in (int, float) and 0 <= time.time()-as_of <= 180 else None
 
 
 def request_history(event, is_owner):
@@ -107,9 +111,11 @@ def dashboard():
     else:
         state = paper_request("GET", "/state")
         st.session_state["worker_poll"] = (now, state or {})
-    reply = st.session_state.pop("history_reply", None)
-    if reply and reply["source"] == "real" and not is_owner:
-        reply = None
+    reply = st.session_state.get("history_reply")
+    if reply and (reply.get("one_shot") or reply["source"] == "real" and not is_owner):
+        st.session_state.pop("history_reply", None)
+        if reply["source"] == "real" and not is_owner:
+            reply = None
     event=mobile(
         snapshot=market_snapshot() if st.session_state.get("markets_visible") else None, paper=state, history_reply=reply,
         can_view_kalshi_balance=is_owner, kalshi_balance_cents=private_kalshi_balance(is_owner),
@@ -126,6 +132,7 @@ def dashboard():
         if event.get("read") == "history":
             st.session_state["history_reply"] = {
                 "id": event["id"], "source": event.get("source"), "result": request_history(event, is_owner),
+                "one_shot": event.get("export") == "1" or event.get("source") == "chart" or event.get("kind") == "skips",
             }
             st.rerun(scope="fragment")
             return

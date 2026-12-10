@@ -1,6 +1,8 @@
 """Optional Kalshi authentication check. Only the fixed portfolio GET is signed."""
 import base64
+from decimal import Decimal, DecimalException, ROUND_HALF_UP
 from pathlib import Path
+import re
 import time
 
 import requests
@@ -14,11 +16,11 @@ BALANCE_PATH = "/portfolio/balance"
 
 
 ROUTES = {
-    "/portfolio/positions": ("market_positions", "ticker position_fp market_exposure_dollars realized_pnl_dollars fees_paid_dollars last_updated_ts"),
+    "/portfolio/positions": ("market_positions", "ticker position_fp market_exposure_dollars realized_pnl_dollars fees_paid_dollars total_traded_dollars last_updated_ts"),
     "/portfolio/orders": ("orders", "order_id ticker status side action created_time last_update_time initial_count_fp fill_count_fp remaining_count_fp yes_price_dollars no_price_dollars maker_fees_dollars taker_fees_dollars"),
     "/portfolio/fills": ("fills", "fill_id trade_id ticker market_ticker side action outcome_side count_fp yes_price_dollars no_price_dollars created_time fee_cost"),
     "/portfolio/settlements": ("settlements", "ticker market_result settled_time yes_count_fp no_count_fp yes_total_cost_dollars no_total_cost_dollars revenue_dollars fee_cost"),
-    "/historical/positions": ("market_positions", "ticker position_fp realized_pnl_dollars fees_paid_dollars last_updated_ts"),
+    "/historical/positions": ("market_positions", "ticker position_fp realized_pnl_dollars fees_paid_dollars total_traded_dollars last_updated_ts"),
 }
 ROUTES.update({
     "/portfolio/"+name: (name, "id status type amount_cents fee_cents created_ts finalized_ts")
@@ -88,6 +90,8 @@ def account_rows(key_id, key, path, deadline=None):
     name, fields = ROUTES[path]
     fields = fields.split()
     params = {"limit": 100}
+    if path == "/portfolio/positions":
+        params["settlement_status"] = "all"
     seen = set()
     rows = []
     for _ in range(40):
@@ -105,6 +109,42 @@ def account_rows(key_id, key, path, deadline=None):
         seen.add(cursor)
         params = {**params, "cursor": cursor}
     return rows, False
+
+
+def realized_performance(sources, incomplete):
+    """Exchange-reported realized P&L net of fees, relative to trading spend."""
+    paths = ("/portfolio/positions", "/historical/positions")
+    if any(path not in sources or path in incomplete for path in paths):
+        return None
+    markets = {}
+    try:
+        for path in paths:
+            for row in sources[path]:
+                ticker = row.get("ticker")
+                if not isinstance(ticker, str) or not ticker:
+                    return None
+                values = [row[name] for name in (
+                    "realized_pnl_dollars", "fees_paid_dollars", "total_traded_dollars")]
+                if any(not isinstance(value, str) or not re.fullmatch(r"-?[0-9]{1,13}(?:\.[0-9]{1,6})?", value)
+                       for value in values):
+                    return None
+                amounts = tuple(map(Decimal, values))
+                if any(not value.is_finite() or abs(value) > 10**12 for value in amounts):
+                    return None
+                pnl, fees, spent = amounts
+                if fees < 0 or spent < 0 or ticker in markets and markets[ticker] != amounts:
+                    return None
+                markets[ticker] = amounts
+        net = sum((pnl-fees for pnl, fees, _ in markets.values()), Decimal(0))
+        basis = sum((spent for _, _, spent in markets.values()), Decimal(0))
+        if not basis and net:
+            return None
+        return {
+            "net_cents": int((net*100).quantize(Decimal(1), rounding=ROUND_HALF_UP)),
+            "return_percent": float((100*net/basis).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)) if basis else None,
+        }
+    except (DecimalException, KeyError, TypeError, ValueError):
+        return None
 
 
 def refresh_portfolio(key_id, key_file, publish_balance=None):
@@ -129,6 +169,7 @@ def refresh_portfolio(key_id, key_file, publish_balance=None):
                 result["incomplete"].append(path)
         except ReadFailure:
             result["incomplete"].append(path)
+    result["realized_performance"] = realized_performance(result["sources"], result["incomplete"])
     return result
 
 

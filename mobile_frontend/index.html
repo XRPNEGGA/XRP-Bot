@@ -249,7 +249,7 @@ const filters=['open','pending','closed','all'];
 let portfolioFilter=preference('filter','closed');
 if(!filters.includes(portfolioFilter))portfolioFilter='closed';
 let amountsHidden=preference('hidden','false')==='true', kalshiPortfolio=null, exportRows=[];
-let pageData=null, historyRequest=null, historyKey=null;
+let pageData=null, historyRequest=null, historyKey=null, historyVersion=null, displayedVersion=null, historyRetryAt=0, historyPaged=false;
 const expandedCards=new Set();
 const visibilityToggle=document.getElementById('hideBalance');
 function updateVisibility(){
@@ -275,17 +275,20 @@ strategyControl.onchange=()=>{rememberPreference('strategy',strategyControl.valu
 const displayMoney=c=>amountsHidden?'••••':Number.isFinite(c)?(c<0?'−':'')+'$'+(Math.abs(c)/100).toFixed(2):'Unavailable';
 function fixedDollars(value){return typeof value==='string'&&/^-?\d+(\.\d+)?$/.test(value)?Number(value)*100:null;}
 function resetHistory(){
- historyKey=null;pageData=null;historyRequest=null;
+ historyKey=null;pageData=null;historyRequest=null;displayedVersion=null;historyRetryAt=0;historyPaged=false;
 }
 function queryHistory(overrides={}, extra={}){
  if(historyRequest)return;
  const key=historyKey;
  const id=Date.now().toString()+'-'+Math.random().toString(36);
- historyRequest={id,key,...extra};
+ historyRequest={id,key,version:historyVersion,...extra};
  setTimeout(()=>{
    if(historyRequest?.id!==id)return;
    historyRequest=null;
-   if(!extra.chart&&!extra.export&&!extra.skips&&!pageData)pageData={rows:[],unavailable:true};
+   if(!extra.chart&&!extra.export&&!extra.skips){
+     historyRetryAt=Date.now()+5000;
+     if(!pageData)pageData={rows:[],unavailable:true};
+   }
    renderPortfolio(latestPaper);
  },12000);
  const params={source:realView?'real':'paper',account:strategyControl.value,kind:portfolioFilter,
@@ -323,8 +326,28 @@ function receiveHistory(reply){
    pageData=null;
    return;
  }
- if(result&&request.append&&pageData)result.rows=[...pageData.rows,...result.rows];
- pageData=result??{rows:[],unavailable:true};
+ if(!result||result.unavailable){
+   historyRetryAt=Date.now()+5000;
+   if(realView||!pageData)pageData={rows:[],unavailable:true};
+   return;
+ }
+ if(request.append&&pageData){
+   result.rows=[...pageData.rows,...result.rows];
+   historyPaged=true;
+ }else if(!realView&&portfolioFilter==='closed'&&historyPaged&&pageData&&result.next){
+   // Closed paper records are append-only. Retain pages the user already opened.
+   const rows=new Map(pageData.rows.map(row=>[row.record_id,row]));
+   for(const row of result.rows)rows.set(row.record_id,row);
+   const order=document.getElementById('portfolioSort').value==='oldest'?1:-1;
+   const time=row=>Number.isFinite(recordTime(row))?recordTime(row):0;
+   result.rows=[...rows.values()].sort((a,b)=>order*(time(a)-time(b)||a.record_id-b.record_id));
+   result.next=pageData.next;
+ }else{
+   historyPaged=false;
+ }
+ pageData=result;
+ if(!request.append)displayedVersion=request.version;
+ historyRetryAt=0;
 }
 function recordTime(r){
  const time=r.timestamp??r.exit_observed_at??r.entry_observed_at??r.settled_time??r.created_time??r.last_updated_ts??r.finalized_ts??r.created_ts;
@@ -332,29 +355,32 @@ function recordTime(r){
 }
 function renderPortfolio(p){
  const account=realView?(ownerBalance?kalshiPortfolio:null):selectedPortfolio(p);
- const ready=!!account&&(!realView||account.status==='connected');
- let equity=account?.equity,cash=accountCash(p),positions=account?.positions;
- if(realView&&ready){
-   equity=fixedDollars(account.portfolio_value_dollars)??account.reported_value;
-   positions=null;
- }
+ const cash=accountCash(p);
+ const ready=realView?Number.isFinite(cash)&&account?.status==='connected':!!account;
+ const equity=realView?cash:account?.equity;
+ const positions=realView?null:account?.positions;
  set('portfolioEquity',displayMoney(equity));set('portfolioCash',displayMoney(cash));
  set('portfolioPositions',displayMoney(positions));set('portfolioCredit',displayMoney(account?.credit));
  set('portfolioMode',realView?'♢ Real Mode — Kalshi Account · Locked':'♢ Demo Mode · '+(account?.strategy??strategyControl.selectedOptions[0]?.textContent??'Baseline'));
- const change=account?.change;
+ const performance=realView&&ready?account.realized_performance:null;
+ const change=realView?performance?.net_cents:account?.change;
+ const percent=realView?performance?.return_percent:account?.change_percent;
  const changeLine=document.getElementById('portfolioChange');
- changeLine.className=change>0?'gain':change<0?'loss':'muted';
- changeLine.textContent=amountsHidden?'•••• 24h':Number.isFinite(change)&&Number.isFinite(account.change_percent)?
-   (change>0?'+':'')+displayMoney(change)+' ('+(account.change_percent>0?'+':'')+account.change_percent.toFixed(2)+'%) 24h':'24h performance unavailable';
+ changeLine.className=!amountsHidden&&change>0?'gain':!amountsHidden&&change<0?'loss':'muted';
+ const dollarChange=Number.isFinite(change)?(change>0?'+':'')+displayMoney(change):'Unavailable';
+ const percentChange=Number.isFinite(percent)?(percent>0?'+':'')+percent.toFixed(2)+'%':'Unavailable';
+ changeLine.textContent=amountsHidden?'••••':dollarChange+' ('+percentChange+') '+(realView?'realized trading return':'24h');
  const list=document.getElementById('portfolioRows');
  const scrollTop=list.scrollTop;
  if(document.getElementById('Balance').hidden)return;
  const activity=document.getElementById('portfolioType').value;
  const sort=document.getElementById('portfolioSort').value;
- const key=[realView,strategyControl.value,portfolioFilter,activity,sort,account?.session_id,account?.history_version,realView?account?.as_of:null,ownerBalance].join('/');
+ const key=JSON.stringify([realView,strategyControl.value,portfolioFilter,activity,sort,ownerBalance&&realView]);
+ historyVersion=JSON.stringify(realView?account?.as_of:[account?.session_id,account?.history_version,p?.position?.ticker]);
  if(key!==historyKey){resetHistory();historyKey=key;}
- if(!ready&&pageData){resetHistory();historyKey=key;}
- if(ready&&!pageData&&!historyRequest)queryHistory();
+ if(realView&&!ready){resetHistory();historyKey=key;}
+ if(ready&&!historyRequest&&Date.now()>=historyRetryAt&&(!pageData||displayedVersion!==historyVersion))queryHistory();
+ const showHistory=ready||!realView&&!!pageData;
  let status=ready?'':realView&&!ownerBalance?'Sign in as the verified account owner.':'Account data unavailable.';
  if(ready&&!pageData)status='Loading transactions…';
  if(ready&&pageData?.unavailable)status='History unavailable. Change the filter or reopen Balance to retry.';
@@ -366,14 +392,14 @@ function renderPortfolio(p){
  const more=document.getElementById('morePortfolio');
  more.hidden=pageData?.next==null;
  more.disabled=!!historyRequest;
- exportRows=ready?(pageData?.rows||[]):[];
- const renderKey=JSON.stringify([key,amountsHidden,pageData,ready]);
+ exportRows=showHistory?(pageData?.rows||[]):[];
+ const renderKey=JSON.stringify([key,amountsHidden,pageData,showHistory]);
  if(list.dataset.renderKey===renderKey)return;
  list.dataset.renderKey=renderKey;
  list.replaceChildren();
  for(const row of exportRows){
    const card=document.createElement('details');card.className='card';
-   card.dataset.key=[realView,account.strategy,portfolioFilter,row.id??row.fill_id??row.order_id??row.ticker,row.source,recordTime(row)].join('/');
+   card.dataset.key=[realView,account?.strategy,portfolioFilter,row.id??row.fill_id??row.order_id??row.ticker,row.source,recordTime(row)].join('/');
    card.open=expandedCards.has(card.dataset.key);
    card.ontoggle=()=>{if(card.open)expandedCards.add(card.dataset.key);else expandedCards.delete(card.dataset.key);};
    const title=document.createElement('summary');title.textContent=row.ticker||row.market_ticker||'Portfolio activity';card.append(title);
