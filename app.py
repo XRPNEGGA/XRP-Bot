@@ -1,5 +1,6 @@
 from pathlib import Path
 import time
+from urllib.parse import urlencode
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
@@ -75,9 +76,19 @@ def private_kalshi_portfolio(is_owner):
     now = time.monotonic()
     previous = st.session_state.get("kalshi_portfolio")
     if not previous or now - previous[0] >= 15:
-        previous = (now, paper_request("GET", "/kalshi-portfolio"))
+        previous = (now, paper_request("GET", "/kalshi-summary"))
         st.session_state["kalshi_portfolio"] = previous
     return previous[1]
+
+
+def request_history(event, is_owner):
+    source = event.get("source")
+    paths = {"paper": "/paper-history", "real": "/kalshi-history", "chart": "/paper-chart"}
+    if not isinstance(source, str) or source not in paths or source == "real" and not is_owner:
+        return None
+    keys = ("account", "kind", "activity", "sort", "stamp", "seq", "record", "offset", "generation", "export")
+    params = {k: event[k] for k in keys if type(event.get(k)) in (str, int, float) and len(str(event[k])) <= 80}
+    return paper_request("GET", paths[source] + "?" + urlencode(params))
 
 
 @st.fragment(run_every=2)
@@ -90,8 +101,11 @@ def dashboard():
         elif st.button("Sign in to see your Kalshi balance"):
             st.login()
     state=paper_request("GET","/state")
+    reply = st.session_state.pop("history_reply", None)
+    if reply and reply["source"] == "real" and not is_owner:
+        reply = None
     event=mobile(
-        snapshot=market_snapshot(), paper=state,
+        snapshot=market_snapshot(), paper=state, history_reply=reply,
         can_view_kalshi_balance=is_owner, kalshi_balance_cents=private_kalshi_balance(is_owner),
         kalshi_portfolio=private_kalshi_portfolio(is_owner),
         control_error=st.session_state.pop("paper_control_error", False),
@@ -99,6 +113,12 @@ def dashboard():
     )
     if isinstance(event,dict) and isinstance(event.get("id"),str) and event["id"]!=st.session_state.get("last_paper_event"):
         st.session_state["last_paper_event"]=event["id"]
+        if event.get("read") == "history":
+            st.session_state["history_reply"] = {
+                "id": event["id"], "source": event.get("source"), "result": request_history(event, is_owner),
+            }
+            st.rerun(scope="fragment")
+            return
         result = None
         if state is not None:
             result = paper_request(

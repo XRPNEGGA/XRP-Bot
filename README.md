@@ -229,3 +229,6 @@ for accounting, synchronization and verification details.
 
 See the [Balance completion report](validation/BALANCE_COMPLETION_REPORT.md)
 for chart retention, mobile captures, and the owner-only Kalshi verification procedure.
+
+See the [history performance and deployment review](validation/HISTORY_PERFORMANCE_REPORT.md)
+for pagination, 30-day chart retention, measured payload sizes, and rollout checks.

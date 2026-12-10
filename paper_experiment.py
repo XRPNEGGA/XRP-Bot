@@ -9,7 +9,7 @@ from demo_execution import paired_execution
 from demo_live import live_probabilities
 from demo_market import apply_settlement, apply_snapshot, timestamp
 from demo_store import engine_data, restore, save_json
-from portfolio import remember_chart, remember_equity
+from portfolio import compact_trade, remember_chart, remember_equity
 
 MARKET_SECONDS = 900
 PAPER_CEILING = 10000
@@ -188,7 +188,7 @@ class PaperExperiment:
             remember_equity(account, snapshot, decision_time)
         self.persist()
 
-    def report(self, now=None):
+    def report(self, now=None, *, compact=False):
         now = time.time() if now is None else now
         if not self.session:
             return None
@@ -215,11 +215,11 @@ class PaperExperiment:
                 standard_net=sum(trade["net"] for trade in trades if not trade.get("lower_confidence")),
                 average_per_market=round(net / elapsed) if elapsed else None,
                 remaining_budget=max(0, min(engine.ledger.cash, s["limit"] - engine.ledger.spent)),
-                position=engine.position, cash=engine.ledger.cash, spent=engine.ledger.spent,
+                position=compact_trade(engine.position) if compact and engine.position else engine.position, cash=engine.ledger.cash, spent=engine.ledger.spent,
                 skip_audit=[
                     dict(slot=slot, **s.get("decisions", {}).get(name, {}).get(str(slot), {
                         "ticker": None, "last_reason": "no_market_observed", "reasons": {},
-                    })) for slot in range(elapsed) if slot not in slots_traded
+                    })) for slot in range(max(0, elapsed - 8) if compact else 0, elapsed) if slot not in slots_traded
                 ],
             )
         return report

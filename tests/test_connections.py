@@ -80,6 +80,6 @@ class ConnectionTests(unittest.TestCase):
         request.assert_not_called()
         self.assertEqual(private(True)["cash"], 12345)
         self.assertEqual(private(True)["cash"], 12345)
-        request.assert_called_once_with("GET", "/kalshi-portfolio")
+        request.assert_called_once_with("GET", "/kalshi-summary")
         self.assertIsNone(private(False))
         self.assertFalse(streamlit.session_state)

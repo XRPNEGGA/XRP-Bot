@@ -41,6 +41,17 @@ class ServiceTests(unittest.TestCase):
         with patch("demo_service.time.time", return_value=1800000181):
             self.assertEqual(requests.get(path, headers=self.headers, timeout=3).json(), {"status": "unavailable"})
 
+    def test_history_routes_require_bearer_and_paper_cannot_select_real(self):
+        for route in ("/paper-history", "/paper-chart", "/kalshi-history", "/kalshi-summary"):
+            self.assertEqual(requests.get(self.url+route, timeout=3).status_code, 401)
+        args = {"headers": self.headers, "timeout": 3}
+        result = requests.get(self.url+"/paper-history?account=real", **args)
+        self.assertEqual(result.status_code, 400)
+        result = requests.get(self.url+"/paper-history?account=baseline&kind=all", **args)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.headers["Cache-Control"], "no-store")
+        self.assertEqual(result.json()["rows"][0]["type"], "initialization")
+
     def test_state(self):
         r=requests.get(self.url+"/state",headers=self.headers,timeout=3)
         self.assertEqual(r.status_code,200)

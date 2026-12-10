@@ -74,11 +74,24 @@ def remember_equity(engine, snapshot, now):
         engine.equity_samples.append([now, engine.ledger.cash + value])
 
 
-def paper_portfolio(engine, snapshot, now, strategy="Baseline"):
+def paper_portfolio(engine, snapshot, now, strategy="Baseline", *, summary=False):
     value = mark(engine, snapshot, now)
     equity = None if value is None else engine.ledger.cash + value
     reference = next((v for t, v in reversed(engine.equity_samples) if now-86700 <= t <= now-86400), None)
     change = equity-reference if equity is not None and reference is not None else None
+    ledger = engine.ledger
+    view = dict(as_of=now, strategy=strategy, session_id=engine.session_id, equity=equity,
+                positions=value, cash=ledger.available, reserved=ledger.reserved, credit=0, history_version=[len(ledger.entries), len(engine.history), ledger.reserved],
+                change=change, change_percent=100*change/reference if change is not None and reference else None)
+    if summary:
+        return view
+    return dict(view, open=[engine.position] if engine.position else [],
+                pending=[dict(id=key, **order) for key, order in ledger.reservations.items()],
+                closed=list(reversed(engine.history)), all=ledger_events(engine, strategy),
+                valuations=[dict(timestamp=t, equity=e) for t, e in engine.equity_samples])
+
+
+def ledger_events(engine, strategy):
     ledger = engine.ledger
     cash = ledger.cash - sum((gross-fee if kind == "credit" else -gross-fee)
                              for kind, gross, fee in ledger.entries)
@@ -111,11 +124,11 @@ def paper_portfolio(engine, snapshot, now, strategy="Baseline"):
                            price=trade.get("entry" if kind == "debit" else "exit_price"), strategy=strategy,
                            gross=gross, fee=fee, net_cash=net, balance_before=cash, balance_after=cash+net))
         cash += net
-    return dict(as_of=now, strategy=strategy, session_id=engine.session_id, equity=equity, positions=value, cash=ledger.available, reserved=ledger.reserved, credit=0, change=change,
-                change_percent=100*change/reference if change is not None and reference else None,
-                open=[engine.position] if engine.position else [], pending=[dict(id=key, **order) for key, order in ledger.reservations.items()],
-                closed=list(reversed(engine.history)), all=list(reversed(events)),
-                valuations=[dict(timestamp=t, equity=e) for t, e in engine.equity_samples])
+    return list(reversed(events))
+
+
+def compact_trade(row):
+    return {k: v for k, v in row.items() if k not in ("chart", "executable_candidates")}
 
 
 def live_trade(engine, experiment, snapshot, now):
@@ -145,7 +158,7 @@ def live_trade(engine, experiment, snapshot, now):
     market["no_ask"] = market_no.get("ask")
     market["no_bid"] = market_no.get("bid")
     markets = [analysis] if analysis else []
-    trial = experiment.report(now)
+    trial = experiment.report(now, compact=True)
     context = {}
     if trial:
         context = dict(session_status=trial["status"], seconds=trial["remaining_seconds"],
@@ -160,6 +173,6 @@ def live_trade(engine, experiment, snapshot, now):
     spot = (snapshot or {}).get("binance", {})
     if isinstance(spot, dict):
         market.update(momentum_1m=spot.get("change_1m"), volatility=spot.get("volatility_1m"))
-    closed = [{"strategy": strategy, **account.history[-1]} for strategy, account in accounts if account.history]
+    closed = [{"strategy": strategy, **compact_trade(account.history[-1])} for strategy, account in accounts if account.history]
     return dict(positions=positions, market=market, prediction=prediction, analysis=markets, closed=closed,
                 context=context, decision=decision, calibrated=False, active=engine.active or experiment.pending_or_running(now))

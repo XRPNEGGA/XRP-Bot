@@ -1,5 +1,8 @@
 # Balance and Current Trade completion
 
+See the [history performance review](HISTORY_PERFORMANCE_REPORT.md) for
+subsequent server-side pagination and 30-day chart retention.
+
 ## Dashboard
 
 The existing cash banner remains above all five page sections. The banner and

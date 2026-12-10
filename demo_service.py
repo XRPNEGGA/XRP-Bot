@@ -2,19 +2,25 @@
 import hmac
 import json
 import threading
+import sqlite3
 import time
+import math
+from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from demo_fees import estimated_fee_cents
 from demo_market import cents, timestamp
 from demo_store import load, save
 from paper_experiment import PaperExperiment
-from portfolio import paper_portfolio, live_trade
+from portfolio import compact_trade, paper_portfolio, live_trade
+from paper_history import ACTIVITIES, FILTERS, LABELS, PaperHistory, real_page
 
 class PaperService:
     def __init__(self,path,token):
         if not token or len(token)<32:
             raise ValueError("Require a private token of at least 32 characters")
         self.path=path
+        self.history_index=PaperHistory(path)
+        self._summary_cache=None
         self.token=token
         self.engine=load(path)
         self.experiment = PaperExperiment(path)
@@ -37,7 +43,10 @@ class PaperService:
         with self.lock:
             e=self.engine
             position = e.position
-            realized = sum(trade["net"] for trade in e.history)
+            if not self._summary_cache or self._summary_cache[:2] != (e, len(e.history)):
+                self._summary_cache = (e, len(e.history), sum(trade["net"] for trade in e.history),
+                                       sum(trade["net"] > 0 for trade in e.history))
+            _, count, realized, wins = self._summary_cache
             bid = None
             unrealized = None
             if position and self.snapshot:
@@ -58,16 +67,16 @@ class PaperService:
                     unrealized = quantity * bid - estimated_fee_cents(quantity, bid) - position["cost"]
             return dict(realized_pnl=realized, unrealized_pnl=unrealized, position_bid=bid,
                         cash=e.ledger.available,spent=e.ledger.spent,active=e.active,
-                        position=e.position,history=list(e.history),budget=self.budget,
+                        position=compact_trade(position) if position else None,history=[compact_trade(row) for row in e.history[-3:]], trade_count=count, wins=wins,budget=self.budget,
                         limit=self.limit,real_mode_locked=True,kalshi_account_status=self.kalshi_account_status,
-                        portfolio=paper_portfolio(e, self.snapshot, time.time()),
+                        portfolio=paper_portfolio(e, self.snapshot, time.time(), summary=True),
                         strategy_portfolios={
-                            name: paper_portfolio(account, self.snapshot, time.time(), label)
+                            name: paper_portfolio(account, self.snapshot, time.time(), label, summary=True)
                             for name, label in (("every_market", "Every Market"), ("selective", "Selective"))
                             for account in (self.experiment.accounts[name],)
                         },
                         live_trade=live_trade(e, self.experiment, self.snapshot, time.time()),
-                        comparison=self.experiment.report(), comparison_available=min(
+                        comparison=self.experiment.report(compact=True), comparison_available=min(
                             account.ledger.available for account in self.experiment.accounts.values()
                         ))
 
@@ -86,6 +95,58 @@ class PaperService:
                 return {"status": account["status"]}
             fresh = 0 <= time.time() - account["as_of"] <= 180
             return account if fresh and self.kalshi_account_status == "connected" else {"status": "unavailable"}
+
+    def paper_accounts(self):
+        return {"baseline": self.engine, **self.experiment.accounts}
+
+    def sync_history(self):
+        for name, engine in self.paper_accounts().items():
+            self.history_index.sync(name, engine)
+
+    def history_response(self, path, query):
+        get = lambda key, default="": query.get(key, [default])[0]
+        account, kind, activity = get("account"), get("kind", "closed"), get("activity")
+        oldest = get("sort") == "oldest"
+        export = get("export") == "1"
+        if kind not in FILTERS | {"skips"} or activity not in ACTIVITIES or get("sort") not in ("", "oldest", "newest"):
+            raise ValueError("Invalid history filter")
+        if path == "/kalshi-history":
+            offset = int(get("offset", "0"))
+            if not 0 <= offset <= 50000:
+                raise ValueError("Invalid offset")
+            portfolio = self.account_portfolio()
+            if portfolio.get("status") != "connected":
+                return {"rows": [], "next": None, "unavailable": True}
+            if offset and get("generation") != str(portfolio.get("as_of")):
+                return {"rows": [], "next": None, "reset": True}
+            return real_page(portfolio, kind, activity, oldest, offset, export=export)
+        if account not in LABELS:
+            raise ValueError("Invalid paper account")
+        with self.lock:
+            engine = self.paper_accounts()[account]
+            if path == "/paper-chart":
+                record = int(get("record"))
+                return {"chart": self.history_index.chart(account, record, engine)}
+            if kind == "skips":
+                report = self.experiment.report()
+                row = report["accounts"].get(account) if report else None
+                return {"rows": row["skip_audit"] if row else [], "next": None}
+            if kind == "open":
+                return {"rows": [compact_trade(engine.position)] if engine.position and not activity else [], "next": None}
+            if kind == "pending":
+                rows = [dict(id=key, **value) for key, value in engine.ledger.reservations.items()] if not activity else []
+                offset = int(get("offset", "0"))
+                if offset < 0:
+                    raise ValueError("Invalid offset")
+                return {"rows": rows if export else rows[offset:offset+50], "next": offset+50 if not export and len(rows)>offset+50 else None}
+            if kind == "valuations":
+                return {"rows": [dict(timestamp=t, equity=e) for t, e in engine.equity_samples], "next": None}
+            cursor = None
+            if get("stamp") or get("seq"):
+                cursor = float(get("stamp")), int(get("seq"))
+                if not math.isfinite(cursor[0]) or not 0 <= cursor[1] <= 2**63-1:
+                    raise ValueError("Invalid cursor")
+            return self.history_index.page(account, kind, activity, oldest, cursor, engine, export=export)
 
     def control(self,body):
         with self.lock:
@@ -148,6 +209,17 @@ class PaperService:
             def do_GET(self):
                 if not self.authorized():
                     return self.respond(401,{"error":"Unauthorized"})
+                url = urlsplit(self.path)
+                if url.path in ("/paper-history", "/paper-chart", "/kalshi-history"):
+                    try:
+                        return self.respond(200,service.history_response(url.path, parse_qs(url.query)))
+                    except (ValueError, OverflowError):
+                        return self.respond(400,{"error":"Invalid history request"})
+                    except (OSError, sqlite3.Error):
+                        return self.respond(503,{"error":"History unavailable"})
+                if self.path=="/kalshi-summary":
+                    account = service.account_portfolio()
+                    return self.respond(200,{key: value for key, value in account.items() if key not in ("sources", "incomplete")})
                 if self.path=="/kalshi-balance":
                     return self.respond(200,service.account_balance())
                 if self.path=="/kalshi-portfolio":

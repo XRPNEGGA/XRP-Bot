@@ -1,5 +1,6 @@
 """Optional paper-only worker loop."""
 import logging
+import sqlite3
 import time
 import requests
 from demo_live import run_cycle
@@ -57,6 +58,10 @@ def run_paper(service, history_provider):
                     logging.exception("Paper comparison could not process this market update")
                     # Recover the atomic experiment checkpoint before any further entries.
                     service.experiment = type(experiment)(service.path)
+                try:
+                    service.sync_history()
+                except (OSError, sqlite3.Error):
+                    logging.exception("Paper history index could not be updated")
         except Exception:
             logging.exception("Paper cycle failed; disabling new entries")
             with service.lock:
