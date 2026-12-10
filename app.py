@@ -1,11 +1,21 @@
 from pathlib import Path
 import time
+import hmac
 from urllib.parse import urlencode
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-st.set_page_config(page_title="XRP-Bot", page_icon=str(Path(__file__).with_name("mobile_frontend") / "xrp-icon-180.png"), layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(
+    page_title="XRP-Bot",
+    page_icon=str(
+        Path(__file__).with_name("mobile_frontend")
+        / "xrp-icon-180.png"
+    ),
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
+
 st.markdown("""<style>
 .stApp {background:#0B0C12}
 header[data-testid="stHeader"],#MainMenu,footer {display:none}
@@ -13,59 +23,196 @@ header[data-testid="stHeader"],#MainMenu,footer {display:none}
 [data-testid="stVerticalBlock"] {gap:0}
 iframe {display:block;border:0!important}
 </style>""", unsafe_allow_html=True)
-mobile = components.declare_component("xrp_mobile", path=str(Path(__file__).with_name("mobile_frontend")))
+
+mobile = components.declare_component(
+    "xrp_mobile",
+    path=str(Path(__file__).with_name("mobile_frontend")),
+)
+
 
 @st.cache_data(ttl=4, show_spinner=False)
 def market_snapshot():
-    for host in ("external-api.kalshi.com", "api.elections.kalshi.com"):
+    for host in (
+        "external-api.kalshi.com",
+        "api.elections.kalshi.com",
+    ):
         try:
             response = requests.get(
                 f"https://{host}/trade-api/v2/markets",
-                params={"series_ticker": "KXXRP15M", "status": "open", "limit": 100},
+                params={
+                    "series_ticker": "KXXRP15M",
+                    "status": "open",
+                    "limit": 100,
+                },
                 timeout=5,
             )
             response.raise_for_status()
             markets = response.json()["markets"]
+
             if isinstance(markets, list) and markets:
-                return {"markets": markets, "fetched_at": int(time.time()*1000)}
+                return {
+                    "markets": markets,
+                    "fetched_at": int(time.time() * 1000),
+                }
+
         except (requests.RequestException, ValueError, KeyError):
             continue
-    return {"markets": [], "fetched_at": int(time.time()*1000)}
+
+    return {
+        "markets": [],
+        "fetched_at": int(time.time() * 1000),
+    }
+
 
 def paper_request(method, path, body=None):
     try:
-        url=st.secrets["PAPER_SERVICE_URL"].rstrip("/")
-        token=st.secrets["PAPER_SERVICE_TOKEN"]
+        url = st.secrets["PAPER_SERVICE_URL"].rstrip("/")
+        token = st.secrets["PAPER_SERVICE_TOKEN"]
+
         if not url.startswith("https://"):
             return None
-        response=requests.request(method,url+path,headers={"Authorization":"Bearer "+token},json=body,timeout=5,allow_redirects=False)
-        if response.status_code == 400 and path == "/control" and body.get("action") in ("start_comparison", "stop_comparison", "activate_session", "stop_session"):
+
+        response = requests.request(
+            method,
+            url + path,
+            headers={"Authorization": "Bearer " + token},
+            json=body,
+            timeout=5,
+            allow_redirects=False,
+        )
+
+        if (
+            response.status_code == 400
+            and path == "/control"
+            and isinstance(body, dict)
+            and body.get("action") in (
+                "start_comparison",
+                "stop_comparison",
+                "activate_session",
+                "stop_session",
+            )
+        ):
             return response.json()
+
         response.raise_for_status()
-        return response.json() if response.status_code == 200 else None
-    except (requests.RequestException, KeyError, ValueError, FileNotFoundError):
+
+        return (
+            response.json()
+            if response.status_code == 200
+            else None
+        )
+
+    except (
+        requests.RequestException,
+        KeyError,
+        ValueError,
+        FileNotFoundError,
+    ):
         return None
+
+
+def lock_owner_account():
+    st.session_state.pop("owner_authenticated", None)
+    st.session_state.pop("owner_authenticated_at", None)
+    st.session_state.pop("kalshi_portfolio", None)
+    st.session_state.pop("history_reply", None)
+
 
 def owner_account():
     try:
-        email = st.secrets.get("KALSHI_OWNER_EMAIL")
-        if not isinstance(email, str) or not email.strip() or not st.secrets.get("auth"):
-            return False, False
+        password = st.secrets.get("KALSHI_OWNER_PASSWORD")
     except FileNotFoundError:
-        return False, False
+        lock_owner_account()
+        return False
 
-    user = st.user
-    signed_in = getattr(user, "is_logged_in", False)
-    address = getattr(user, "email", "")
-    verified = getattr(user, "email_verified", False) is True
-    return True, signed_in and verified and isinstance(address, str) and address.casefold() == email.strip().casefold()
+    if not isinstance(password, str) or not password:
+        lock_owner_account()
+        return False
+
+    authenticated = st.session_state.get(
+        "owner_authenticated", False
+    )
+
+    authenticated_at = st.session_state.get(
+        "owner_authenticated_at", 0
+    )
+
+    if authenticated and (
+        0 <= time.monotonic() - authenticated_at < 3600
+    ):
+        if st.button(
+            "Lock Kalshi Account",
+            key="lock_kalshi_account",
+        ):
+            lock_owner_account()
+            st.rerun()
+
+        return True
+
+    lock_owner_account()
+
+    with st.form(
+        "kalshi_owner_login",
+        clear_on_submit=True,
+    ):
+        entered = st.text_input(
+            "Kalshi account access password",
+            type="password",
+        )
+
+        submitted = st.form_submit_button(
+            "Unlock Kalshi Account"
+        )
+
+        if submitted:
+            now = time.monotonic()
+            last_attempt = st.session_state.get(
+                "owner_last_attempt", -100
+            )
+
+            if now - last_attempt < 5:
+                st.error(
+                    "Please wait before trying again."
+                )
+                return False
+
+            st.session_state["owner_last_attempt"] = now
+
+            if hmac.compare_digest(
+                entered.encode("utf-8"),
+                password.encode("utf-8"),
+            ):
+                st.session_state[
+                    "owner_authenticated"
+                ] = True
+
+                st.session_state[
+                    "owner_authenticated_at"
+                ] = now
+
+                st.rerun()
+
+            else:
+                st.error("Incorrect password.")
+
+    return False
 
 
 def private_kalshi_balance(is_owner):
     if not is_owner:
         return None
-    response = paper_request("GET", "/kalshi-balance")
-    balance = response.get("balance_cents") if isinstance(response, dict) else None
+
+    response = paper_request(
+        "GET",
+        "/kalshi-balance",
+    )
+
+    balance = (
+        response.get("balance_cents")
+        if isinstance(response, dict)
+        else None
+    )
+
     return balance if type(balance) is int else None
 
 
@@ -73,74 +220,195 @@ def private_kalshi_portfolio(is_owner):
     if not is_owner:
         st.session_state.pop("kalshi_portfolio", None)
         return None
+
     now = time.monotonic()
-    previous = st.session_state.get("kalshi_portfolio")
+
+    previous = st.session_state.get(
+        "kalshi_portfolio"
+    )
+
     if not previous or now - previous[0] >= 15:
-        previous = (now, paper_request("GET", "/kalshi-summary"))
+        previous = (
+            now,
+            paper_request("GET", "/kalshi-summary"),
+        )
+
         st.session_state["kalshi_portfolio"] = previous
+
     return previous[1]
 
 
 def request_history(event, is_owner):
     source = event.get("source")
-    paths = {"paper": "/paper-history", "real": "/kalshi-history", "chart": "/paper-chart"}
-    if not isinstance(source, str) or source not in paths or source == "real" and not is_owner:
+
+    paths = {
+        "paper": "/paper-history",
+        "real": "/kalshi-history",
+        "chart": "/paper-chart",
+    }
+
+    if (
+        not isinstance(source, str)
+        or source not in paths
+        or (source == "real" and not is_owner)
+    ):
         return None
-    keys = ("account", "kind", "activity", "sort", "stamp", "seq", "record", "offset", "generation", "export")
-    params = {k: event[k] for k in keys if type(event.get(k)) in (str, int, float) and len(str(event[k])) <= 80}
-    return paper_request("GET", paths[source] + "?" + urlencode(params))
+
+    keys = (
+        "account",
+        "kind",
+        "activity",
+        "sort",
+        "stamp",
+        "seq",
+        "record",
+        "offset",
+        "generation",
+        "export",
+    )
+
+    params = {
+        k: event[k]
+        for k in keys
+        if type(event.get(k)) in (str, int, float)
+        and len(str(event[k])) <= 80
+    }
+
+    return paper_request(
+        "GET",
+        paths[source] + "?" + urlencode(params),
+    )
 
 
 @st.fragment(run_every=2)
 def dashboard():
-    owner_configured, is_owner = owner_account()
-    if owner_configured:
-        if getattr(st.user, "is_logged_in", False):
-            if st.button("Sign out of account view"):
-                st.logout()
-        elif st.button("Sign in to see your Kalshi balance"):
-            st.login()
+    is_owner = owner_account()
+
     now = time.monotonic()
+
     cached = st.session_state.get("worker_poll")
-    if cached and now-cached[0] < 6 and cached[1].get("worker", {}).get("phase") == "standby":
+
+    if (
+        cached
+        and now - cached[0] < 6
+        and cached[1].get("worker", {}).get("phase")
+        == "standby"
+    ):
         state = cached[1]
+
     else:
         state = paper_request("GET", "/state")
-        st.session_state["worker_poll"] = (now, state or {})
-    reply = st.session_state.pop("history_reply", None)
-    if reply and reply["source"] == "real" and not is_owner:
-        reply = None
-    event=mobile(
-        snapshot=market_snapshot(), paper=state, history_reply=reply,
-        can_view_kalshi_balance=is_owner, kalshi_balance_cents=private_kalshi_balance(is_owner),
-        kalshi_portfolio=private_kalshi_portfolio(is_owner),
-        control_error=st.session_state.pop("paper_control_error", False),
-        key="xrp_mobile_dashboard", default=None,
+
+        st.session_state["worker_poll"] = (
+            now,
+            state or {},
+        )
+
+    reply = st.session_state.pop(
+        "history_reply",
+        None,
     )
-    if isinstance(event,dict) and isinstance(event.get("id"),str) and event["id"]!=st.session_state.get("last_paper_event"):
-        st.session_state["last_paper_event"]=event["id"]
+
+    if (
+        reply
+        and reply.get("source") == "real"
+        and not is_owner
+    ):
+        reply = None
+
+    balance = private_kalshi_balance(is_owner)
+
+    portfolio = private_kalshi_portfolio(is_owner)
+
+    if is_owner and balance is None:
+        st.caption(
+            "Kalshi balance unavailable. "
+            "Waiting for a valid production account response."
+        )
+
+    event = mobile(
+        snapshot=market_snapshot(),
+        paper=state,
+        history_reply=reply,
+        can_view_kalshi_balance=is_owner,
+        kalshi_balance_cents=balance,
+        kalshi_portfolio=portfolio,
+        control_error=st.session_state.pop(
+            "paper_control_error",
+            False,
+        ),
+        key="xrp_mobile_dashboard",
+        default=None,
+    )
+
+    if (
+        isinstance(event, dict)
+        and isinstance(event.get("id"), str)
+        and event["id"] != st.session_state.get(
+            "last_paper_event"
+        )
+    ):
+        st.session_state["last_paper_event"] = event["id"]
+
         if event.get("read") == "markets":
-            st.session_state["markets_visible"] = event.get("visible") is True
+            st.session_state["markets_visible"] = (
+                event.get("visible") is True
+            )
+
             st.rerun(scope="fragment")
             return
+
         if event.get("read") == "history":
             st.session_state["history_reply"] = {
-                "id": event["id"], "source": event.get("source"), "result": request_history(event, is_owner),
+                "id": event["id"],
+                "source": event.get("source"),
+                "result": request_history(
+                    event,
+                    is_owner,
+                ),
             }
+
             st.rerun(scope="fragment")
             return
+
         st.session_state.pop("worker_poll", None)
+
         result = None
+
         if state is not None:
             result = paper_request(
-                "POST", "/control",
-                {key: event.get(key) for key in ("active", "budget", "limit", "action", "spent", "minutes")},
+                "POST",
+                "/control",
+                {
+                    key: event.get(key)
+                    for key in (
+                        "active",
+                        "budget",
+                        "limit",
+                        "action",
+                        "spent",
+                        "minutes",
+                    )
+                },
             )
+
         if result is None:
-            st.session_state["paper_control_error"] = True
-        elif isinstance(result, dict) and isinstance(result.get("error"), str):
-            st.session_state["paper_control_error"] = result["error"]
+            st.session_state[
+                "paper_control_error"
+            ] = True
+
+        elif (
+            isinstance(result, dict)
+            and isinstance(result.get("error"), str)
+        ):
+            st.session_state[
+                "paper_control_error"
+            ] = result["error"]
+
         st.rerun(scope="fragment")
 
-st.navigation([st.Page(dashboard, title="XRP Trading Bot")], position="hidden").run()
 
+st.navigation(
+    [st.Page(dashboard, title="XRP Trading Bot")],
+    position="hidden",
+).run()
