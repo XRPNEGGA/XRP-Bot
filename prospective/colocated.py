@@ -59,6 +59,18 @@ def stop(child):
         child.wait()
 
 
+def recorder_environment():
+    # CNB layers can resolve Python's shared library through LD_LIBRARY_PATH.
+    # Keep the launcher-provided path while excluding paper and exchange secrets.
+    inherited = ("PATH", "LD_LIBRARY_PATH", "VIRTUAL_ENV", "LANG", "LC_ALL", "TZ",
+                 "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+                 "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+                 "http_proxy", "https_proxy", "all_proxy", "no_proxy")
+    env = {key: os.environ[key] for key in inherited if key in os.environ}
+    env["MALLOC_ARENA_MAX"] = "2"
+    return env
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mount", type=Path, required=True)
@@ -73,11 +85,7 @@ def main():
 
     signal.signal(signal.SIGTERM, signal_shutdown)
     signal.signal(signal.SIGINT, signal_shutdown)
-    inherited = ("PATH", "LANG", "LC_ALL", "TZ", "SSL_CERT_FILE", "SSL_CERT_DIR",
-                 "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "HTTP_PROXY", "HTTPS_PROXY",
-                 "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy")
-    env = {key: os.environ[key] for key in inherited if key in os.environ}
-    env["MALLOC_ARENA_MAX"] = "2"
+    env = recorder_environment()
     worker = subprocess.Popen([sys.executable, "-u", "worker.py"])
     recorder = path = None
     suspended = False

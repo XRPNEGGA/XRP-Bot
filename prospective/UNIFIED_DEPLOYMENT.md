@@ -118,3 +118,28 @@ owner-only read views. Real mode stays locked.
   earlier rows and appended new observations while the worker stayed up.
   The sample includes initial trade backfill. Neither sustained hosted
   memory and storage headroom nor training-time peaks were established.
+
+## Buildpack recorder startup fix
+
+If the worker starts but the recorder reports missing `libpython3.11.so.1.0`,
+the Python subprocess lost the loader search path supplied by the Heroku
+Buildpack launcher. Use the build from `fix/recorder-buildpack-loader` for
+this correction. The supervisor forwards `LD_LIBRARY_PATH` and
+`VIRTUAL_ENV` from the existing launcher environment and still filters
+paper and Kalshi credentials out of the recorder environment.
+
+After approval, keep automatic deployment off, build the fix from root using
+the existing Heroku Buildpack settings, and select the successful build
+manually in the same Northflank worker. In **CMD Override → Custom command**,
+retain the Buildpack launcher and use:
+
+```sh
+python -u -m prospective.colocated --mount /data --poll-seconds 3
+```
+
+Paste two ASCII hyphens before each option. Preserve the existing settings,
+replica, mount and state path. The recorder reuses its directory and creates
+the journal if it is absent. No Streamlit source update is needed. Confirm
+the loader error no longer appears, then repeat the read-only SQLite query
+above to verify that counts and receipt times advance. If the recorder must
+be paused, use the same worker build with `python worker.py`.
