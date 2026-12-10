@@ -127,10 +127,12 @@ def owner_account():
         password = st.secrets.get("KALSHI_OWNER_PASSWORD")
     except FileNotFoundError:
         lock_owner_account()
+        st.error("Login is unavailable. Contact the app owner.")
         return False
 
     if not isinstance(password, str) or not password:
         lock_owner_account()
+        st.error("Login is unavailable. Contact the app owner.")
         return False
 
     authenticated = st.session_state.get(
@@ -145,7 +147,7 @@ def owner_account():
         0 <= time.monotonic() - authenticated_at < 3600
     ):
         if st.button(
-            "Lock Kalshi Account",
+            "Log out",
             key="lock_kalshi_account",
         ):
             lock_owner_account()
@@ -155,17 +157,25 @@ def owner_account():
 
     lock_owner_account()
 
+    st.markdown("""<style>
+    .stMainBlockContainer:has(.xrp-login-title) {max-width:430px!important;padding:24px!important;min-height:85dvh;display:flex;flex-direction:column;justify-content:center}
+    .xrp-login-title {text-align:center;color:#00CFFF;font-size:32px;font-weight:700;margin:0 0 24px}
+    [data-testid="stForm"] {padding:20px!important}
+    [data-testid="stFormSubmitButton"] button {width:100%;min-height:48px;border-radius:12px}
+    </style><div class="xrp-login-title">Welcome back!</div>""", unsafe_allow_html=True)
+
     with st.form(
         "kalshi_owner_login",
         clear_on_submit=True,
     ):
         entered = st.text_input(
-            "Kalshi account access password",
+            "Password",
             type="password",
+            placeholder="Enter your password",
         )
 
         submitted = st.form_submit_button(
-            "Unlock Kalshi Account"
+            "Login"
         )
 
         if submitted:
@@ -287,6 +297,8 @@ def request_history(event, is_owner):
 @st.fragment(run_every=2)
 def dashboard():
     is_owner = owner_account()
+    if not is_owner:
+        return
 
     now = time.monotonic()
 
