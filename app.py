@@ -283,7 +283,11 @@ def private_kalshi_portfolio(is_owner):
 
         st.session_state["kalshi_portfolio"] = previous
 
-    return previous[1]
+    account = previous[1]
+    if not isinstance(account, dict) or account.get("status") != "connected":
+        return None
+    as_of = account.get("as_of")
+    return account if type(as_of) in (int, float) and 0 <= time.time()-as_of <= 180 else None
 
 
 def request_history(event, is_owner):
@@ -355,10 +359,9 @@ def dashboard():
             state or {},
         )
 
-    reply = st.session_state.pop(
-        "history_reply",
-        None,
-    )
+    reply = st.session_state.get("history_reply")
+    if reply and reply.get("one_shot"):
+        st.session_state.pop("history_reply", None)
 
     if (
         reply
@@ -419,6 +422,9 @@ def dashboard():
             st.session_state["history_reply"] = {
                 "id": event["id"],
                 "source": event.get("source"),
+                "one_shot": str(event.get("export")) == "1"
+                or event.get("source") in ("chart", "session")
+                or event.get("kind") in ("skips", "valuations"),
                 "result": request_history(
                     event,
                     is_owner,
