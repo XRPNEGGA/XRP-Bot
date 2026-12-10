@@ -67,7 +67,9 @@ assert.throws(() => binanceCloses(candles, 59999), /stale/);
         self.assertIn("<h1>Control</h1>", sections["Control"])
         self.assertIn("Demo Mode", sections["Modes"])
         self.assertIn("Real-money trading is disabled", sections["Modes"])
-        self.assertIn('id="newSession"', sections["Control"])
+        self.assertNotIn('id="newSession"', sections["Control"])
+        self.assertIn("Session Budget Used", sections["Control"])
+        self.assertIn('id="logout"', sections["Modes"])
         self.assertIn("<h1>Performance</h1>", sections["Performance"])
         self.assertIn('id="chartPnl"', sections["Performance"])
         self.assertIn('id="history"', sections["Performance"])
@@ -95,3 +97,25 @@ assert.equal(contractQuote({fetched_at:now+300000,markets:[market]},trade,now+30
         subprocess.run(["node"], input=script + harness, text=True, check=True)
         self.assertIn('id="watchLive" type="button" hidden', html)
         self.assertIn('id="contractView" hidden', html)
+
+    def test_market_stream_stays_connected_across_tabs(self):
+        html = Path("mobile_frontend/index.html").read_text()
+        script = html[html.index("function syncMarketView()"):html.index("function send(type")]
+        harness = """
+const assert = require('node:assert/strict');
+let marketsRequested = null, calls = [], refreshes = 0;
+const document = {hidden:false, getElementById:()=>({hidden:true})};
+const setLiveVisibility = v=>calls.push(v);
+const send = ()=>{};
+const refresh = ()=>refreshes++;
+syncMarketView();
+syncMarketView();
+assert.deepEqual(calls,[true]);
+document.hidden=true;
+syncMarketView();
+document.hidden=false;
+syncMarketView();
+assert.deepEqual(calls,[true,false,true]);
+assert.equal(refreshes,3);
+"""
+        subprocess.run(["node"], input=script+harness, text=True, check=True)
