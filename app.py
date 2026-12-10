@@ -170,6 +170,16 @@ def owner_account():
     [data-testid="stFormSubmitButton"] button {width:100%!important;min-height:52px!important;border:1px solid #00CFFF!important;background:#151221!important;color:#00CFFF!important;border-radius:12px!important;font-weight:600!important}
     [data-testid="stFormSubmitButton"] button p {font-size:20px!important}
     [data-testid="stForm"] [data-testid="stVerticalBlock"] {gap:12px!important}
+     
+    [data-testid="stMainBlockContainer"]:has(.xrp-login-title) {position:relative!important;min-height:100dvh!important;display:grid!important;align-content:center!important;justify-items:stretch!important}
+    [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .xrp-login-title):has(> [data-testid="stForm"]) {min-height:calc(100dvh - 48px)!important;display:flex!important;justify-content:center!important;gap:24px!important}
+    [data-testid="stForm"] {margin:0 auto!important;max-width:382px!important}
+    .xrp-login-title {margin:0 0 12px!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] [data-baseweb="input"], [data-testid="stForm"] [data-testid="stTextInput"] [data-baseweb="base-input"] {border-color:#A78BFA!important;background:#0D0E13!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] [data-baseweb="input"] {outline:1px solid #A78BFA!important;outline-offset:-1px!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] button, [data-testid="stForm"] [data-testid="stTextInput"] button svg {background:#0D0E13!important;color:#A78BFA!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] input {padding-left:36px!important;background:#0D0E13 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A78BFA' stroke-width='2'%3E%3Crect x='5' y='10' width='14' height='11' rx='2'/%3E%3Cpath d='M8 10V7a4 4 0 0 1 8 0v3M12 14v3'/%3E%3C/svg%3E") no-repeat 12px center / 16px!important}
+    [data-testid="stForm"] [data-baseweb="input"]::before {display:none!important}
     </style><div class="xrp-login-title">Welcome back!</div>""", unsafe_allow_html=True)
 
     with st.form(
