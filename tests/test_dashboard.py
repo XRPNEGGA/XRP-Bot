@@ -58,13 +58,13 @@ assert.throws(() => binanceCloses(candles, 59999), /stale/);
 """
         subprocess.run(["node"], input=script + harness, text=True, check=True)
 
-    def test_four_pages_keep_modes_and_paper_performance(self):
+    def test_three_pages_keep_modes_and_paper_performance(self):
         html = Path("mobile_frontend/index.html").read_text()
         sections = dict(re.findall(r'<section class="screen" id="([^"]+)"[^>]*>(.*?)</section>', html, re.S))
-        self.assertEqual(set(sections), {"Control", "Performance", "Markets", "Modes"})
+        self.assertEqual(set(sections), {"Control", "Performance", "Markets"})
         self.assertIn("<h1>Bot Control</h1>", sections["Control"])
-        self.assertIn("Demo Mode", sections["Modes"])
-        self.assertIn("Real-money trading is disabled", sections["Modes"])
+        self.assertIn("Demo Mode", sections["Control"])
+        self.assertIn("Real-money trading is disabled", sections["Control"])
         self.assertIn('id="newSession"', sections["Control"])
         self.assertIn("<h1>Live Trading</h1>", sections["Performance"])
         self.assertIn('id="chartPnl"', sections["Performance"])

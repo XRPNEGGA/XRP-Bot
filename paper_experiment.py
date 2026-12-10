@@ -36,8 +36,8 @@ class PaperExperiment:
         }), self.path)
 
     def plan(self, minutes, budget, limit):
-        if type(minutes) is not int or not 15 <= minutes <= 1440 or minutes % 15:
-            raise ValueError("Choose 15 minutes to 24 hours in 15-minute increments.")
+        if type(minutes) is not int or not 15 <= minutes <= 2880 or minutes % 15:
+            raise ValueError("Choose 15 minutes to 48 hours in 15-minute increments.")
         if type(budget) is not int or type(limit) is not int or not 0 < budget <= limit <= PAPER_CEILING:
             raise ValueError("Trade amount must fit the session limit and the $100 paper ceiling.")
         markets = minutes // 15
@@ -62,7 +62,8 @@ class PaperExperiment:
         self.session = dict(start=start, end=start + minutes * 60, markets=markets,
                             budget=budget, limit=limit, stopped_at=None,
                             history_start={n: len(a.history) for n, a in self.accounts.items()},
-                            slots={n: [] for n in STRATEGIES}, observed_slots=[])
+                            slots={n: [] for n in STRATEGIES}, observed_slots=[],
+                            decisions={n: {} for n in STRATEGIES})
         for account in self.accounts.values():
             account.ledger.spent = 0
         try:
@@ -149,17 +150,37 @@ class PaperExperiment:
                 break
         execution = execution or paired_execution()
         decision_time = clock()
+        decisions = session.setdefault("decisions", {n: {} for n in STRATEGIES})
         for name, account in self.accounts.items():
             eligible = {ticker: p for ticker, p in probabilities.items()
                         if ticker in slots and slots[ticker][0] not in session["slots"][name]}
             account.active = eligible_now and self.pending_or_running(decision_time)
             had_position = account.position is not None
-            apply_snapshot(account, snapshot, eligible, decision_time, session["budget"], session["limit"],
-                           execution=execution, allow_fallback=name == "every_market")
+            evaluation = {}
+            result = apply_snapshot(account, snapshot, eligible, decision_time, session["budget"], session["limit"],
+                                    execution=execution, allow_fallback=name == "every_market", audit=evaluation)
             if not had_position and account.position:
                 slot, closes_at = slots[account.position["ticker"]]
-                account.position["market_closes_at"] = closes_at
+                account.position.update(market_closes_at=closes_at, slot=slot, entry_observed_at=decision_time)
                 session["slots"][name].append(slot)
+            if account.active:
+                for ticker, (slot, _) in slots.items():
+                    if slot in session["slots"][name]:
+                        continue
+                    reason = evaluation.get(ticker, {}).get("reason")
+                    if not reason:
+                        if result in ("stale_snapshot", "invalid_snapshot"):
+                            reason = result
+                        elif had_position:
+                            reason = "previous_position_still_open"
+                        elif account.ledger.cash <= 0 or account.ledger.spent >= session["limit"]:
+                            reason = "budget_or_cash_exhausted"
+                        else:
+                            reason = "model_prediction_unavailable"
+                    slot_audit = decisions[name].setdefault(str(slot), {"ticker": ticker, "reasons": {}})
+                    slot_audit["last_reason"] = reason
+                    reasons = slot_audit["reasons"]
+                    reasons[reason] = reasons.get(reason, 0) + 1
         self.persist()
 
     def report(self, now=None):
@@ -189,6 +210,11 @@ class PaperExperiment:
                 standard_net=sum(trade["net"] for trade in trades if not trade.get("lower_confidence")),
                 average_per_market=round(net / elapsed) if elapsed else None,
                 remaining_budget=max(0, min(engine.ledger.cash, s["limit"] - engine.ledger.spent)),
-                position=engine.position, cash=engine.ledger.cash,
+                position=engine.position, cash=engine.ledger.cash, spent=engine.ledger.spent,
+                skip_audit=[
+                    dict(slot=slot, **s.get("decisions", {}).get(name, {}).get(str(slot), {
+                        "ticker": None, "last_reason": "no_market_observed", "reasons": {},
+                    })) for slot in range(elapsed) if slot not in slots_traded
+                ],
             )
         return report

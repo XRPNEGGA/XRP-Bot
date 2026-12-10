@@ -19,7 +19,7 @@ def market(ticker, start, now):
     }]}
 
 
-def simulated_fill(ticker, side, quantity, limit, *, selling, closes_at):
+def simulated_fill(ticker, side, quantity, limit, *, selling, closes_at, spending_cap=None):
     return quantity, limit
 
 
@@ -107,3 +107,28 @@ class PaperExperimentTests(unittest.TestCase):
         self.assertTrue(state["real_mode_locked"])
         self.assertEqual(state["comparison"]["markets"], 1)
         self.assertEqual(service.control({"action": "stop_comparison"})["comparison"]["status"], "stopped")
+
+    def test_headless_worker_processes_paper_comparison_without_dashboard(self):
+        import time
+        import demo_worker
+
+        service = PaperService(self.path, "x" * 32)
+        current = int(time.time() // 900) * 900
+        now = current + 120
+        service.experiment.start(15, 500, 500, now=current-1)
+        snapshot = market("A", current, now)
+        from functools import partial
+        with (
+            patch.object(service.experiment, "cycle", partial(service.experiment.cycle, clock=lambda: now)),
+            patch("demo_worker.get_market_snapshot", return_value=snapshot),
+            patch("demo_worker.time.sleep", side_effect=KeyboardInterrupt),
+            patch("paper_experiment.live_probabilities", return_value={"A": .85}),
+            patch("paper_experiment.paired_execution", return_value=simulated_fill),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                demo_worker.run_paper(service, lambda: [])
+        fresh_worker = PaperService(self.path, "x" * 32)
+        self.assertIsNone(fresh_worker.engine.position)
+        for account in fresh_worker.experiment.accounts.values():
+            self.assertEqual(account.position["ticker"], "A")
+            self.assertGreater(account.ledger.spent, 0)

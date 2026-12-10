@@ -189,9 +189,10 @@ running paper session, or enable real-money execution.
 ### Every Market paper comparison
 
 In **Bot Control**, set trade amount and session limit, choose a duration in
-15-minute increments, then confirm **Start paper comparison**. The trial starts
+15-minute increments up to 48 hours, then confirm **Start paper comparison**. The trial starts
 at the next full XRP window. The preview shows the total scheduled windows and
-the budget required at the configured per-trade amount. The worker rejects
+the budget required at the configured per-trade amount. Comparison-only
+amount inputs accept cents, and inherit the Bot Control values when left blank. The worker rejects
 plans exceeding either account's virtual cash, the session limit, or the
 existing $100 paper ceiling.
 
@@ -205,7 +206,8 @@ are retained. The paired checkpoint is beside `PAPER_STATE_PATH` with the
 suffix `.comparison.json`.
 
 Both use the current experimental XRP model and the same quote and liquidity
-checks. Every Market also considers the highest modeled net-expectation
+checks. On each eligible side, the comparison sizes from the delayed executable
+price, estimated entry fee, per-trade cap and usable displayed depth. Every Market also considers the highest modeled net-expectation
 candidate 15–45 seconds before close when the standard signal does not qualify.
 Those trades are marked lower-confidence and their net P&L is tracked
 separately. Market/model disagreement is shown as a diagnostic, not a
@@ -214,7 +216,8 @@ and unresolved positions can cause skipped markets. Stops and session expiry
 block new entries while open positions remain under paper management until
 exit or official settlement.
 
-Read results in **Live Trading → Paper strategy comparison**. Compare both
+Read results in **Live Trading → Paper strategy comparison**. The dashboard
+has three pages, with the Demo/Real balance controls under **Modes** in Bot Control. Compare both
 participation and net after fees across sessions. The existing estimator has
 no independently validated edge, and a paired paper run alone does not prove
 sustainable profitability. This comparison only uses the app's virtual

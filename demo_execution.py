@@ -4,10 +4,12 @@ import time
 
 import requests
 
+from demo_fees import affordable_contracts
+
 from market_analysis import KALSHI_BASE_URL
 
 
-def book_fill(book, side, quantity, limit, *, selling):
+def book_fill(book, side, quantity, limit, *, selling, spending_cap=None):
     """Use only the best executable level with a 50% displayed-depth allowance."""
     book_side = side.lower() if selling else ("no" if side == "YES" else "yes")
     levels = []
@@ -28,6 +30,8 @@ def book_fill(book, side, quantity, limit, *, selling):
         return None
     if (selling and price < limit) or (not selling and price > limit):
         return None
+    if not selling and spending_cap is not None:
+        quantity = affordable_contracts(spending_cap, int(price))
     filled = min(quantity, int(size / 2))
     # Model partial entries. Exits require a fill for the entire position.
     if not filled or (selling and filled != quantity):
@@ -64,13 +68,13 @@ def simulate_fill(ticker, side, quantity, limit, *, selling, closes_at):
 def paired_execution():
     books = {}
 
-    def execute(ticker, side, quantity, limit, *, selling, closes_at):
+    def execute(ticker, side, quantity, limit, *, selling, closes_at, spending_cap=None):
         if ticker not in books:
             books[ticker] = fetch_fill_book(ticker, closes_at), time.time()
         payload, observed = books[ticker]
         now = time.time()
         if payload is None or not observed <= now < closes_at or now - observed > 5:
             return None
-        return book_fill(payload, side, quantity, limit, selling=selling)
+        return book_fill(payload, side, quantity, limit, selling=selling, spending_cap=spending_cap)
 
     return execute

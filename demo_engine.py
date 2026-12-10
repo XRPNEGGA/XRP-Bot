@@ -1,6 +1,6 @@
 """In-memory paper execution at supplied quotes; no live orders."""
 from demo_ledger import DemoLedger
-from demo_strategy import choose_entry, exit_reason
+from demo_strategy import choose_entry, entry_choices, exit_reason
 from demo_fees import estimated_fee_cents
 
 class DemoEngine:
@@ -11,7 +11,7 @@ class DemoEngine:
         self.active = False
         self.traded = set()
 
-    def step(self, ticker, probability, quotes, budget, limit, age, remaining, *, execution=None, allow_fallback=False):
+    def step(self, ticker, probability, quotes, budget, limit, age, remaining, *, execution=None, allow_fallback=False, audit=None):
         if self.position:
             p = self.position
             if p["ticker"] != ticker:
@@ -29,35 +29,89 @@ class DemoEngine:
             return
         if not self.active or not ticker or ticker in self.traded:
             return
-        available = min(budget,limit-self.ledger.spent,self.ledger.cash)
+        available = min(budget, limit - self.ledger.spent, self.ledger.cash)
         if available <= 0:
+            if audit is not None:
+                audit["reason"] = "budget_or_cash_exhausted"
             return
-        choice = choose_entry(probability,quotes,available,age,remaining)
-        lower_confidence = choice is None and allow_fallback and 15 <= remaining <= 45
-        if lower_confidence:
-            choice = choose_entry(probability, quotes, available, age, remaining, lower_confidence=True)
-        if choice is None:
-            return
-        _, side, n, ask, _ = choice
-        if execution is not None:
-            fill = execution(ticker, side, n, ask, selling=False)
-            if fill is None:
+        if audit is None:
+            choice = choose_entry(probability, quotes, available, age, remaining)
+            if choice is None:
                 return
-            n, ask = fill
+            _, side, n, ask, _ = choice
+            lower_confidence = False
+            if execution is not None:
+                fill = execution(ticker, side, n, ask, selling=False)
+                if fill is None:
+                    return
+                n, ask = fill
+        else:
+            choice = comparison_entry(ticker, probability, quotes, available, age, remaining,
+                                      execution, allow_fallback, audit)
+            if choice is None:
+                return
+            _, side, n, ask, lower_confidence = choice
         fee = estimated_fee_cents(n,ask)
         self.ledger.debit(n*ask,fee,budget,limit)
         self.position = dict(ticker=ticker,side=side,quantity=n,entry=ask,cost=n*ask+fee,entry_fee=fee)
         self.position["lower_confidence"] = bool(lower_confidence)
+        if audit is not None:
+            self.position.update(predicted_yes=probability, predicted_probability=probability if side == "YES" else 1-probability,
+                                 entry_reason=audit["reason"], expected_net_cents=choice[0],
+                                 per_trade_cap_cents=available, signal_quote_cents=quotes[side][1],
+                                 executable_candidates=audit["candidates"])
         self.traded.add(ticker)
 
     def close(self, proceeds, fee, reason):
         if self.position is None:
             raise ValueError("No position")
         self.ledger.credit(proceeds,fee)
-        self.history.append(dict(self.position,proceeds=proceeds,exit_fee=fee,reason=reason,net=proceeds-fee-self.position["cost"]))
+        self.history.append(dict(self.position,proceeds=proceeds,exit_fee=fee,exit_price=proceeds // self.position["quantity"],reason=reason,net=proceeds-fee-self.position["cost"]))
         self.position = None
 
     def settle(self, ticker, result):
         if self.position is None or self.position["ticker"] != ticker or result not in ("YES","NO"):
             return
         self.close(100*self.position["quantity"] if result == self.position["side"] else 0,0,"settlement")
+
+
+def comparison_entry(ticker, probability, quotes, budget, age, remaining, execution, allow_fallback, audit):
+    choices = entry_choices(probability, quotes, budget, age, remaining)
+    audit["prediction_yes"] = probability
+    if not choices:
+        # A wide or malformed quote differs from a valid quote that exceeds the available amount.
+        audit["reason"] = ("per_trade_amount_cannot_buy_one_contract"
+                           if entry_choices(probability, quotes, 100, age, remaining)
+                           else "no_valid_quote_within_price_and_spread_limits")
+        return None
+    fallback_window = allow_fallback and 15 <= remaining <= 45
+    fills = []
+    qualified = False
+    for estimated, side, quantity, ask, _ in choices:
+        standard_signal = estimated >= 10 * quantity
+        qualified |= standard_signal
+        if not standard_signal and not fallback_window:
+            continue
+        fill = execution(ticker, side, quantity, ask, selling=False, spending_cap=budget)
+        if fill is None:
+            continue
+        count, price = fill
+        cost = count * price + estimated_fee_cents(count, price)
+        if not 0 < count or cost > budget or price > ask:
+            continue
+        side_probability = probability if side == "YES" else 1 - probability
+        net = count * side_probability * 100 - cost
+        lower = not standard_signal or net < 10 * count
+        if not lower or fallback_window:
+            fills.append((not lower, net, side, count, price))
+    if not fills:
+        audit["reason"] = ("no_executable_fill_at_signal_limit" if qualified or fallback_window
+                           else "no_standard_signal" if not allow_fallback else "no_standard_signal_outside_fallback_window")
+        return None
+    audit["candidates"] = [
+        dict(side=side, expected_net_cents=net, quantity=quantity, price=price, standard=standard)
+        for standard, net, side, quantity, price in sorted(fills, reverse=True)
+    ]
+    standard, net, side, quantity, price = max(fills)
+    audit["reason"] = "standard_signal" if standard else "best_executable_fallback_expected_net"
+    return net, side, quantity, price, not standard
