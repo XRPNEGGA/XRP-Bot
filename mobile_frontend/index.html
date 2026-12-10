@@ -41,6 +41,7 @@ main{flex:1 1 0;min-height:0;height:auto;width:100%;padding-bottom:20px}
 #accountModes #viewReal{height:auto;min-height:48px;margin:12px 0 0;padding:12px;border-radius:12px;box-shadow:none;font-size:16px;color:#00CFFF}
 #accountModes #kalshiConnection{margin:0 4px;font-size:12px}
 #logout{display:block;width:100%;margin:24px 0 8px;padding:13px;border:1px solid #A78BFA;border-radius:12px;background:#151221;color:#A78BFA;font-weight:600}
+.live-xrp{display:flex;flex-direction:column;gap:12px}.live-xrp h2,.live-xrp p{margin:0}.live-xrp .price{font-size:32px;color:#00CFFF;font-variant-numeric:tabular-nums}.live-xrp .chart{width:100%;height:auto;aspect-ratio:320/125}.feed-divider{height:1px;background:#303044;margin:2px 0}.feed-badge{font-size:12px;border:1px solid #303044;border-radius:20px;padding:4px 9px}.feed-badge[data-live="true"]{color:#4ade80;border-color:#4ade80}
 </style></head><body><main><header><svg class="logo" viewBox="0 0 48 48"><path d="M3 3L17 19Q24 25 31 19L45 3M3 45L17 29Q24 23 31 29L45 45" fill="none" stroke="currentColor" stroke-width="5"/></svg><div><strong>XRP Trading Bot</strong><small>Kalshi 15-Minute Markets</small></div><span class="badge" id="viewBadge">◆ Demo</span></header><div class="card split"><span id="balanceLabel">Virtual cash balance</span><strong id="balance">—</strong></div>
 <section class="screen" id="Control"><div class="heading"><span class="icon" data-icon="target"></span><div><h1>Control</h1><p>Set your trade amount, spending limit,<br> and activate the bot.</p></div></div><div class="grid"><div class="card"><div class="label">◉ Trade Amount</div><div class="sub">Per Trade (USD)</div><div class="step"><span aria-hidden="true">$</span><input id="amount" aria-label="Trade amount in dollars" inputmode="decimal" type="text" value="5.00"></div></div><div class="card"><div class="label" style="color:#A78BFA">▣ Spending Limit</div><div class="sub">Per Session (USD)</div><div class="step"><span aria-hidden="true">$</span><input id="limit" aria-label="Spending limit in dollars" inputmode="decimal" type="text" value="5.00"></div></div></div><div class="card split"><div><div class="label">◷ Next Contract (XRP)</div><p>XRP in 15 Minutes</p></div><div class="center"><small>Time Left</small><div class="clock" id="clock">—:—</div></div></div><div class="card"><h2>Outcome Probabilities</h2><div class="grid"><div class="prob yes">YES<b id="yes">—</b></div><div class="prob no">NO<b id="no">—</b></div></div><p class="muted">Market-implied probabilities · <span id="controlQuoteStatus">Waiting for public quotes</span></p></div><div class="card"><label for="comparisonMinutes">Session duration (minutes)</label><input id="comparisonMinutes" type="number" inputmode="numeric" min="45" max="2880" step="15" value="60"><p class="muted">45 minutes to 48 hours · 15-minute increments</p></div><button class="activate" id="activate">▶ Activate Bot</button><p class="center muted" id="sessionCard"><span id="status">Waiting for worker status.</span><span id="sessionTiming" hidden> · <span id="sessionTime"></span><span id="sessionDetail"></span><span id="sessionMarket"></span></span></p><p class="center muted" id="workerTasks"></p><div class="card"><div class="row split"><span>Session Budget Used</span><strong id="sessionSpent">—</strong></div></div><div class="card" id="comparisonControls" hidden>
  <h2>Every Market comparison</h2>
@@ -70,7 +71,7 @@ main{flex:1 1 0;min-height:0;height:auto;width:100%;padding-bottom:20px}
   <div><h3>Selective</h3><dl id="selectiveStats"></dl></div>
  </div>
 </div></section>
-<section class="screen" id="Markets" hidden><div class="heading"><span class="icon" data-icon="scale"></span><div><h1>Markets <small>(View Only)</small></h1><p>Live XRP price and Kalshi contract data.</p></div></div><div class="card hero"><h2>XRP Price</h2><div class="price" id="price">—</div><p id="change">Binance XRP/USDT proxy</p></div><div class="card"><h2>XRP Price (Live)</h2><svg class="chart" id="chart" viewBox="0 0 320 165"></svg><p class="muted" id="chartStatus">Waiting for data</p></div><div class="card"><h2>Kalshi 15-Minute Contract (XRP)</h2><div class="row split"><span>XRP Higher in 15 Minutes?</span><strong id="marketQuote">—</strong></div><p class="muted"><span id="quoteSource">Public market quotes · view only</span><span id="marketContractDetails" hidden></span></p></div></section>
+<section class="screen" id="Markets" hidden><div class="heading"><span class="icon" data-icon="scale"></span><div><h1>Markets <small>(View Only)</small></h1><p>Live XRP price and Kalshi contract data.</p></div></div><div class="card live-xrp"><div class="row split"><h2>Live XRP price</h2><span id="feedBadge" class="feed-badge">Connecting</span></div><div class="price" id="price">—</div><p id="chartStatus" class="muted">Coinbase · XRP/USD</p><svg class="chart" id="chart" viewBox="0 0 320 125" aria-label="Last 60 seconds of XRP trades"><defs><linearGradient id="xrpFill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#00CFFF" stop-opacity=".23"/><stop offset="1" stop-color="#00CFFF" stop-opacity="0"/></linearGradient></defs><polygon id="xrpArea" fill="url(#xrpFill)"/><polyline id="xrpLine" fill="none" stroke="#00CFFF" stroke-width="2" stroke-linejoin="round"/><circle id="xrpDot" r="3" fill="#00CFFF" visibility="hidden"/></svg><div class="row split muted"><span>60 seconds ago</span><span>Now</span></div><div class="feed-divider"></div><div class="row split"><span class="muted">Primary feed</span><span id="primaryFeed">Coinbase</span></div><div class="row split"><span class="muted">Backup feed</span><span id="backupFeed">Kraken</span></div></div><div class="card"><h2>Kalshi 15-Minute Contract (XRP)</h2><div class="row split"><span>XRP Higher in 15 Minutes?</span><strong id="marketQuote">—</strong></div><p class="muted"><span id="quoteSource">Public market quotes · view only</span><span id="marketContractDetails" hidden></span></p></div></section>
 
 <section class="screen" id="Modes" hidden><div class="heading modes-heading"><div><h1>Modes</h1><p>Choose how the bot trades.</p></div></div><div id="accountModes"><div class="card mode selected" id="viewDemo" role="button" tabindex="0" aria-pressed="true"><h2>♧ Demo Mode <span class="mode-indicator" aria-hidden="true">◉</span></h2><p>Activate the bot to make simulated trades on live Kalshi XRP contracts with virtual cash.</p><p class="muted">Simulated fills use live order book depth, a short delay, and estimated fees.</p></div><div class="card mode real" id="realModeCard"><h2>▣ Real Mode <span class="mode-indicator" aria-hidden="true">○</span></h2><p>Real-money trading is disabled. Verified owners can view their Kalshi account read-only.</p><button id="viewReal" class="activate" type="button" aria-pressed="false">View real balance</button><p id="realBalanceNote" class="muted" hidden></p></div><p id="kalshiConnection" class="muted" role="status">Kalshi account check unavailable</p></div><button id="logout" type="button">Log out</button></section>
 <section class="screen" id="Balance" hidden>
@@ -804,127 +805,74 @@ set('marketContractDetails',' · '+(typeof threshold==='number'&&Number.isFinite
  ' · NO '+percent('no','bid')+' / '+percent('no','ask'));set('quoteSource',Date.now()-data.fetched_at>6000?'Cached public quote':'Live public quote');set('controlQuoteStatus',Date.now()-data.fetched_at>6000?'Cached quote':'Live public quote');}catch{set('controlQuoteStatus','Quote unavailable or stale');if(!end||end<=Date.now())set('clock','—:—');set('yes','—');set('no','—');set('marketQuote',snapshot?.fetched_at&&Date.now()-snapshot.fetched_at>30000?'Stale':'Unavailable');set('quoteSource','Public market data · view only');set('marketContractDetails','');document.getElementById('marketContractDetails').hidden=true}refreshing=false;
 }
 refresh();setInterval(refresh,5000);setInterval(()=>{if(watched)renderContract()},1000);
-const PRICE_WINDOW=60000,PRICE_FRESH=12000;
-let liveVisible=false, priceSocket=null, pricePoll=null, priceRetry=null, priceDraw=null, priceAbort=null;
-let prices=[], priceFailures=0, lastFallback=0, lastMinuteRead=0, priceConnected=false, priceOpened=0, priceUnavailable=false;
-function pricePoint(raw, receipt=Date.now(), transport='stream'){
- const value=Number(raw.p), source=Number(raw.T), trade=Number(raw.a);
- if((raw.s&&raw.s!=='XRPUSDT')||!Number.isFinite(value)||value<=0||!Number.isSafeInteger(source)||
-    source>receipt||receipt-source>PRICE_FRESH||!Number.isSafeInteger(trade))return null;
- return {value,source,receipt,trade,transport};
+const PRICE_WINDOW=60000, PRICE_LIVE=2500;
+let liveVisible=false, priceSocket=null, pricePoll=null, priceRetry=null, priceDraw=null;
+let prices=[], provider='Coinbase', lastReceipt=0, openedAt=0, connected=false, retryCount=0, nextPrimary=0;
+function parseExchangeTrades(name, raw, now=Date.now()){
+ const rows=name==='Coinbase'?(raw.type==='match'&&raw.product_id==='XRP-USD'?[raw]:[]):
+   (raw.channel==='trade'&&raw.type==='update'&&Array.isArray(raw.data)?raw.data.filter(x=>x.symbol==='XRP/USD'):[]);
+ return rows.map(x=>({value:Number(x.price),source:Date.parse(name==='Coinbase'?x.time:x.timestamp),receipt:now,id:String(x.trade_id)}))
+ .filter(x=>Number.isFinite(x.value)&&x.value>0&&Number.isFinite(x.source)&&x.source<=now+2000&&now-x.source<=12000)
+ .sort((a,b)=>a.source-b.source);
 }
-function collectPrice(point){
- const last=prices.at(-1);
- if(!point||last&&(point.source<last.source||point.trade<=last.trade))return false;
- prices.push(point);
- while(prices.length>300||prices[0].source<point.source-PRICE_WINDOW)prices.shift();
- schedulePriceDraw();
- return true;
-}
-function schedulePriceDraw(){
- if(!liveVisible||priceDraw!==null)return;
- priceDraw=requestAnimationFrame(()=>{priceDraw=null;paintPrice();});
+function collectExchangeTrades(rows){
+ for(const point of rows){
+   const last=prices.at(-1);
+   if(last&&(point.source<last.source||point.id===last.id))continue;
+   prices.push(point);lastReceipt=point.receipt;
+ }
+ const cutoff=Date.now()-PRICE_WINDOW;
+ prices=prices.filter(x=>x.source>=cutoff).slice(-3000);
+ if(priceDraw===null)priceDraw=requestAnimationFrame(()=>{priceDraw=null;paintPrice();});
 }
 function paintPrice(){
- const last=prices.at(-1), now=Date.now();
- const current=last&&now-last.source<=PRICE_FRESH;
- const live=!!(current&&priceConnected&&last.transport==='stream');
-
- set('chartStatus',live?'Binance XRP/USDT · Live price':current&&last.transport==='rest'?'Binance XRP/USDT · Recent trade (REST)':
-    last?(priceConnected?'Binance XRP/USDT · Stale':priceUnavailable?'Binance XRP/USDT · Unavailable':'Binance XRP/USDT · Reconnecting')+
-      ' · Last update '+new Date(last.source).toLocaleTimeString():priceUnavailable?'Binance XRP/USDT · Unavailable':
-      priceFailures?'Binance XRP/USDT · Reconnecting':'Binance XRP/USDT · Connecting');
- if(!last)return;
- set('price','$'+last.value.toFixed(4));
- const svg=document.getElementById('chart');
- if(svg.dataset.drawn===String(last.trade)+'/'+live)return;
- svg.dataset.drawn=String(last.trade)+'/'+live;
- const values=prices.map(point=>point.value);
- const lo=Math.min(...values),hi=Math.max(...values),range=Math.max(hi-lo,.00001);
- const path=values.map((value,index)=>[8+index*304/Math.max(1,values.length-1),145-(value-lo)/range*125].join(',')).join(' ');
- svg.innerHTML='<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#00CFFF" stop-opacity=".5"/><stop offset="1" stop-color="#00CFFF" stop-opacity="0"/></linearGradient></defs><polygon points="8,155 '+path+' 312,155" fill="url(#g)"/><polyline points="'+path+'" fill="none" stroke="#00CFFF" stroke-width="2.5"/>';
+ const now=Date.now(),last=prices.at(-1),live=!!(connected&&last&&now-last.source<=PRICE_LIVE);
+ const badge=document.getElementById('feedBadge');
+ badge.textContent=live?'Connected':connected?(last?'Delayed':'Waiting for trades'):'Connecting';
+ badge.dataset.live=String(live);
+ set('chartStatus',provider+' · XRP/USD'+(last&&!live?' · Last trade '+new Date(last.source).toLocaleTimeString():''));
+ set('price',last?'$'+last.value.toFixed(5):'—');
+ document.getElementById('primaryFeed').style.color=live&&provider==='Coinbase'?'#4ade80':'';
+ document.getElementById('backupFeed').style.color=live&&provider==='Kraken'?'#4ade80':'';
+ const recent=prices.filter(x=>x.source>=now-PRICE_WINDOW);
+ const line=document.getElementById('xrpLine'),area=document.getElementById('xrpArea'),dot=document.getElementById('xrpDot');
+ if(!recent.length){line.removeAttribute('points');area.removeAttribute('points');dot.setAttribute('visibility','hidden');return;}
+ let lo=Infinity,hi=-Infinity;
+ for(const p of recent){lo=Math.min(lo,p.value);hi=Math.max(hi,p.value);}
+ const range=Math.max(hi-lo,.00001),mid=(hi+lo)/2;
+ const coords=recent.map(p=>[Math.max(3,Math.min(317,317-(now-p.source)*314/PRICE_WINDOW)),62-(p.value-mid)*104/range]);
+ const path=coords.map(p=>p.map(n=>n.toFixed(2)).join(',')).join(' ');
+ line.setAttribute('points',path);area.setAttribute('points',coords[0][0]+',125 '+path+' '+coords.at(-1)[0]+',125');
+ dot.setAttribute('cx',coords.at(-1)[0]);dot.setAttribute('cy',coords.at(-1)[1]);dot.setAttribute('visibility','visible');
 }
-function openPrices(){
+function openPrices(name=provider){
  if(!liveVisible||priceSocket)return;
- priceOpened=Date.now();
- try{priceSocket=new WebSocket('wss://data-stream.binance.vision/ws/xrpusdt@aggTrade');}
+ if(name!==provider){prices=[];lastReceipt=0;}
+ provider=name;openedAt=Date.now();connected=false;paintPrice();
+ let socket;
+ try{socket=new WebSocket(name==='Coinbase'?'wss://ws-feed.exchange.coinbase.com':'wss://ws.kraken.com/v2');}
  catch{retryPrices();return;}
- const socket=priceSocket;
- socket.onopen=()=>{if(priceSocket===socket){priceConnected=true;priceOpened=Date.now();}};
- socket.onmessage=event=>{
-   if(!liveVisible||priceSocket!==socket)return;
-   try{if(collectPrice(pricePoint(JSON.parse(event.data)))){priceFailures=0;priceUnavailable=false;}}catch{}
- };
+ priceSocket=socket;
+ socket.onopen=()=>{if(priceSocket!==socket)return;connected=true;socket.send(JSON.stringify(name==='Coinbase'?{type:'subscribe',product_ids:['XRP-USD'],channels:['matches','heartbeat']}:{method:'subscribe',params:{channel:'trade',symbol:['XRP/USD'],snapshot:false}}));};
+ socket.onmessage=e=>{if(!liveVisible||priceSocket!==socket)return;try{const raw=JSON.parse(e.data);if(raw.type==='error'||raw.success===false){socket.close();return;}const rows=parseExchangeTrades(name,raw);if(rows.length){retryCount=0;collectExchangeTrades(rows);}}catch{}};
  socket.onerror=()=>socket.close();
- socket.onclose=()=>{
-   if(priceSocket!==socket)return;
-   priceSocket=null;priceConnected=false;
-   if(liveVisible){retryPrices();paintPrice();}
- };
+ socket.onclose=()=>{if(priceSocket!==socket)return;priceSocket=null;connected=false;paintPrice();retryPrices();};
 }
 function retryPrices(){
  if(!liveVisible||priceRetry!==null)return;
- priceFailures++;
- priceRetry=setTimeout(()=>{priceRetry=null;openPrices();},Math.min(30000,1000*2**Math.min(priceFailures-1,5)));
+ const next=provider==='Coinbase'?'Kraken':'Coinbase';
+ priceRetry=setTimeout(()=>{priceRetry=null;openPrices(next);},Math.min(10000,500*2**Math.min(retryCount++,5)));
 }
-async function readPublicPrice(path, abort){
- const request=new AbortController();
- const cancel=()=>request.abort();
- if(abort.signal.aborted)cancel();
- abort.signal.addEventListener('abort',cancel,{once:true});
- const timeout=setTimeout(cancel,8000);
- try{
-   const response=await fetch('https://data-api.binance.vision/api/v3/'+path,{cache:'no-store',signal:request.signal});
-   if(!response.ok)throw Error('Price feed unavailable');
-   return await response.json();
- }finally{
-   clearTimeout(timeout);
-   abort.signal.removeEventListener('abort',cancel);
- }
-}
-async function maintainPrices(){
+function maintainPrices(){
  if(!liveVisible)return;
- const now=Date.now(), last=prices.at(-1), abort=priceAbort;
  paintPrice();
- if(priceSocket&&now-priceOpened>15000&&(!last||last.transport!=='stream'||now-last.receipt>15000))priceSocket.close();
- if(!priceConnected&&now-lastFallback>=10000&&now-priceOpened>=3000){
-   lastFallback=now;
-   try{
-     const data=await readPublicPrice('aggTrades?symbol=XRPUSDT&limit=1',abort);
-     if(liveVisible&&priceAbort===abort&&Array.isArray(data))collectPrice(pricePoint(data[0]||{},Date.now(),'rest'));
-   }catch{if(liveVisible&&priceAbort===abort)priceUnavailable=true;}
- }
- if(!liveVisible||priceAbort!==abort||now-lastMinuteRead<60000)return;
- lastMinuteRead=now;
- try{
-   const data=await readPublicPrice('klines?symbol=XRPUSDT&interval=1m&limit=3',abort);
-   const completed=data.filter(c=>c[0]+60000<=Date.now()).slice(-2);
-   if(completed.length!==2||completed[1][0]-completed[0][0]!==60000||
-      Date.now()-(completed[1][0]+60000)>=120000)throw Error('Stale candle');
-   const [before,after]=completed.map(c=>Number(c[4]));
-   if(!Number.isFinite(before)||!Number.isFinite(after)||before<=0||after<=0)throw Error('Invalid candle');
-   if(liveVisible&&priceAbort===abort)set('change',((after/before-1)*100).toFixed(2)+'% (completed 1m candle change)');
- }catch{if(liveVisible&&priceAbort===abort)set('change','Completed 1m candle change unavailable');}
+ if(priceSocket&&Date.now()-Math.max(openedAt,lastReceipt)>10000)priceSocket.close();
 }
 function setLiveVisibility(visible){
  if(liveVisible===visible)return;
  liveVisible=visible;
- if(visible){
-   priceAbort=new AbortController();
-   prices=prices.filter(point=>Date.now()-point.source<=PRICE_WINDOW);
-   if(!prices.length){document.getElementById('chart').replaceChildren();delete document.getElementById('chart').dataset.drawn;set('price','—');}
-   openPrices();paintPrice();maintainPrices();
-   pricePoll=setInterval(maintainPrices,1000);
- }else{
-   clearInterval(pricePoll);clearTimeout(priceRetry);
-   if(priceDraw!==null)cancelAnimationFrame(priceDraw);
-   pricePoll=priceRetry=priceDraw=null;
-   const socket=priceSocket;priceSocket=null;
-   if(socket)socket.close();
-   priceAbort?.abort();priceAbort=null;
-   priceConnected=false;priceFailures=0;priceUnavailable=false;lastFallback=lastMinuteRead=0;
-   paintPrice();
- }
+ if(visible){prices=prices.filter(p=>Date.now()-p.source<=PRICE_WINDOW);openPrices();pricePoll=setInterval(maintainPrices,500);}
+ else{clearInterval(pricePoll);clearTimeout(priceRetry);if(priceDraw!==null)cancelAnimationFrame(priceDraw);pricePoll=priceRetry=priceDraw=null;const socket=priceSocket;priceSocket=null;if(socket)socket.close();connected=false;paintPrice();}
 }
 window.addEventListener('pagehide',()=>{setLiveVisibility(false);marketsRequested=null;});
 window.addEventListener('pageshow',syncMarketView);
