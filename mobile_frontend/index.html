@@ -20,6 +20,11 @@ input:focus-visible,select:focus-visible{outline:2px solid #A78BFA;outline-offse
 #status[data-phase=standby]{color:#A78BFA}#status[data-phase=analyzing],#status[data-phase=connecting],#status[data-phase=loading_history]{color:#00CFFF}
 #status[data-phase=active],#status[data-phase=managing]{color:#36EBA6}#status[data-phase=error],#status[data-phase=stopping],#status[data-phase=connection_interrupted]{color:#FF7692}
 #workerTasks{color:#777786}.trade-result{font-weight:700}.trade-breakdown{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;padding:6px 0}.trade-breakdown p{margin:0}
+/* Streamlit can disable document scrolling on the component iframe. */
+html,body{width:100%;height:100%;overflow:hidden}
+main{height:100%;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:max(100px,calc(80px + env(safe-area-inset-bottom)))}
+.portfolio-list{overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.portfolio-breakdown{grid-template-columns:repeat(3,minmax(0,1fr));overflow-wrap:anywhere}
 </style></head><body><main><header><svg class="logo" viewBox="0 0 48 48"><path d="M3 3L17 19Q24 25 31 19L45 3M3 45L17 29Q24 23 31 29L45 45" fill="none" stroke="currentColor" stroke-width="5"/></svg><div><strong>XRP Trading Bot</strong><small>Kalshi 15-Minute Markets</small></div><span class="badge" id="viewBadge">◆ Demo</span></header><div class="card split"><span id="balanceLabel">Virtual cash balance</span><strong id="balance">—</strong></div>
 <section class="screen" id="Control"><div class="heading"><span class="icon" data-icon="target"></span><div><h1>Control</h1><p>Set your trade amount, spending limit,<br> and activate the bot.</p></div></div><div class="grid"><div class="card"><div class="label">◉ Trade Amount</div><div class="sub">Per Trade (USD)</div><div class="step"><span aria-hidden="true">$</span><input id="amount" aria-label="Trade amount in dollars" inputmode="decimal" type="text" value="5.00"></div></div><div class="card"><div class="label" style="color:#A78BFA">▣ Spending Limit</div><div class="sub">Per Session (USD)</div><div class="step"><span aria-hidden="true">$</span><input id="limit" aria-label="Spending limit in dollars" inputmode="decimal" type="text" value="5.00"></div></div></div><div class="card split"><div><div class="label">◷ Next Contract (XRP)</div><p>XRP in 15 Minutes</p></div><div class="center"><small>Time Left</small><div class="clock" id="clock">—:—</div></div></div><div class="card"><h2>Outcome Probabilities</h2><div class="grid"><div class="prob yes">YES<b id="yes">—</b></div><div class="prob no">NO<b id="no">—</b></div></div><p class="muted">Market-implied probabilities</p></div><button class="activate" id="activate">▶ Activate Bot</button><p class="center muted" id="sessionCard"><span id="status">Waiting for worker status.</span><span id="sessionTiming" hidden> · <span id="sessionTime"></span><span id="sessionDetail"></span><span id="sessionMarket"></span></span></p><p class="center muted" id="workerTasks"></p><div class="card"><div class="row split"><span>Paper session spending</span><strong id="sessionSpent">—</strong></div><button class="activate" id="newSession" disabled>Start New Paper Session</button></div><div class="card" id="comparisonControls">
  <h2>Every Market comparison</h2>
@@ -67,7 +72,7 @@ input:focus-visible,select:focus-visible{outline:2px solid #A78BFA;outline-offse
  <button id="exportValuations" type="button">Export demo valuations</button>
  </details>
  <p class="muted" id="portfolioStatus" role="status"></p>
- <div id="portfolioRows" class="portfolio-list"></div><button id="morePortfolio" type="button" hidden>Show more</button>
+ <div id="portfolioRows" class="portfolio-list" role="region" aria-label="Transaction history" tabindex="0"></div><button id="morePortfolio" type="button" hidden>Show more</button>
 </section>
 </main><nav class="nav" aria-label="App navigation"></nav>
 <script>
@@ -86,7 +91,7 @@ function showPage(name){
   b.classList.toggle('active',current);
   if(current)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
  });
- window.scrollTo(0,0);
+ document.querySelector('main').scrollTop=0;
  queueMicrotask(()=>syncMarketView());
  if(name==='Balance')queueMicrotask(()=>{
   if(pageData?.unavailable)resetHistory();
@@ -724,13 +729,33 @@ function applyInstallMetadata(){
  }catch{/* Component metadata remains available when the parent is isolated. */}
 }
 applyInstallMetadata();
+let frameHeight=0;
 function setFrameSize(){
- let height=innerHeight;
- try{if(window.parent!==window)height=window.parent.innerHeight||850;}catch{}
+ if(window.parent===window)return;
+ let height=850;
+ try{
+  const viewport=window.parent.visualViewport;
+  const top=viewport?.offsetTop??0;
+  const frameTop=window.frameElement?.getBoundingClientRect().top??top;
+  height=Math.max(1,Math.floor((viewport?.height??window.parent.innerHeight)-Math.max(0,frameTop-top)));
+ }catch{/* Keep the fallback height for an isolated parent. */}
+ if(height===frameHeight)return;
+ frameHeight=height;
  send('streamlit:setFrameHeight',{height});
 }
 send('streamlit:componentReady',{apiVersion:1});setFrameSize();
 window.addEventListener('resize',setFrameSize);
+try{
+ if(window.parent!==window){
+  const parent=window.parent, viewport=parent.visualViewport;
+  parent.addEventListener('resize',setFrameSize);
+  viewport?.addEventListener('resize',setFrameSize);
+  window.addEventListener('pagehide',()=>{
+   parent.removeEventListener('resize',setFrameSize);
+   viewport?.removeEventListener('resize',setFrameSize);
+  },{once:true});
+ }
+}catch{/* The component still scrolls inside the fallback frame. */}
 function binanceCloses(candles, now){
  const closes=candles.map(candle=>Number(candle[4]));
  if(closes.length<2||closes.some(close=>!Number.isFinite(close)||close<=0))throw Error('Price feed unavailable');
