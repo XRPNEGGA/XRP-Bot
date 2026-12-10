@@ -146,13 +146,6 @@ def owner_account():
     if authenticated and (
         0 <= time.monotonic() - authenticated_at < 3600
     ):
-        if st.button(
-            "Log out",
-            key="lock_kalshi_account",
-        ):
-            lock_owner_account()
-            st.rerun()
-
         return True
 
     lock_owner_account()
@@ -373,6 +366,12 @@ def dashboard():
         )
     ):
         st.session_state["last_paper_event"] = event["id"]
+
+        if event.get("action") == "logout":
+            lock_owner_account()
+            st.session_state.pop("worker_poll", None)
+            st.rerun()
+            return
 
         if event.get("read") == "markets":
             st.session_state["markets_visible"] = (
