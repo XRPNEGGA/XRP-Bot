@@ -1,0 +1,104 @@
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from demo_engine import DemoEngine
+from demo_service import PaperService
+from demo_store import engine_data, restore
+from kalshi_read import account_rows, ReadFailure
+from portfolio import paper_portfolio, remember_equity
+
+
+class PortfolioTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 1800000120
+        self.quotes = {"YES": (33, 35), "NO": (65, 67)}
+        self.engine = DemoEngine()
+        self.engine.active = True
+
+    def feed(self, depth=100, age=0):
+        def at(seconds):
+            return datetime.fromtimestamp(seconds, timezone.utc).isoformat()
+        return {
+            "timestamp": at(self.now-age),
+            "kalshi_markets": [dict(ticker="A", open_time=at(self.now-120), close_time=at(self.now+780),
+                                    yes_bid=.50, yes_ask=.52, no_bid=.48, no_ask=.50)],
+            "paper_depth": {"A": (self.now-age, {"orderbook_fp": {"yes_dollars": [[".50", str(depth)]]}})},
+        }
+
+    def open_position(self):
+        self.engine.step("A", .91, self.quotes, 500, 500, 1, 780, observed_at=self.now)
+
+    def test_trade_reconciles_cash_and_fees_through_restart(self):
+        self.open_position()
+        trade = self.engine.position
+        self.assertEqual(self.engine.ledger.cash, 10000-trade["cost"])
+        view = paper_portfolio(self.engine, self.feed(), self.now)
+        self.assertEqual(view["equity"], view["cash"]+view["positions"])
+        self.assertGreater(view["positions"], trade["cost"])
+        self.assertIsNone(paper_portfolio(self.engine, self.feed(depth=1), self.now)["equity"])
+        self.assertIsNone(paper_portfolio(self.engine, self.feed(age=11), self.now)["positions"])
+        self.engine.settle("A", "YES", self.now+780)
+        restored = restore(engine_data(self.engine))
+        view = paper_portfolio(restored, None, self.now+780)
+        buy, settle = view["all"][-2::-1]
+        self.assertEqual(buy["balance_before"], 10000)
+        self.assertEqual(buy["balance_after"], settle["balance_before"])
+        self.assertEqual(settle["balance_after"], view["cash"])
+        self.assertEqual(view["closed"][0]["net"], view["cash"]-10000)
+
+    def test_24_hour_performance_uses_sample_not_all_time_profit(self):
+        remember_equity(self.engine, None, self.now-86400)
+        self.open_position()
+        self.engine.settle("A", "NO", self.now)
+        view = paper_portfolio(self.engine, None, self.now)
+        self.assertEqual(view["change"], view["closed"][0]["net"])
+        self.assertIsNone(paper_portfolio(self.engine, None, self.now-400)["change"])
+
+    def test_comparison_position_appears_while_baseline_empty(self):
+        with TemporaryDirectory() as folder:
+            service = PaperService(Path(folder)/"paper.json", "x"*32)
+            account = service.experiment.accounts["every_market"]
+            account.active = True
+            account.step("A", .91, self.quotes, 500, 500, 1, 780, observed_at=self.now)
+            service.snapshot = self.feed()
+            with patch("demo_service.time.time", return_value=self.now):
+                view = service.state()
+            self.assertIsNone(view["position"])
+            self.assertEqual(view["live_trade"]["positions"][0]["strategy"], "Every Market")
+            self.assertLess(view["strategy_portfolios"]["every_market"]["cash"], view["portfolio"]["cash"])
+            self.assertEqual(view["strategy_portfolios"]["selective"]["cash"], 10000)
+            self.assertNotIn("sources", view)
+
+    def test_explicit_baseline_activation_recovers_its_configured_budget(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder)/"paper.json"
+            token = "x"*32
+            service = PaperService(path, token)
+            service.control({"active": True, "budget": 500, "limit": 1000})
+            service.engine.step("A", .91, self.quotes, 500, 1000, 1, 780, observed_at=self.now)
+            from demo_store import save
+            save(service.engine, path)
+            restarted = PaperService(path, token)
+            self.assertTrue(restarted.engine.active)
+            self.assertEqual((restarted.budget, restarted.limit), (500, 1000))
+            self.assertEqual(json.loads(path.read_text()), engine_data(restarted.engine))
+            restarted.control({"active": False})
+            self.assertFalse(PaperService(path, token).engine.active)
+
+    @patch("kalshi_read.signed_get")
+    def test_kalshi_pagination_projects_fields_and_detects_cursor_loop(self, get):
+        get.side_effect = [
+            {"fills": [{"fill_id": "A", "fee_cost": ".01", "unrelated": "private"}], "cursor": "more"},
+            {"fills": [{"fill_id": "B"}], "cursor": ""},
+        ]
+        rows, complete = account_rows("fixture", object(), "/portfolio/fills")
+        self.assertTrue(complete)
+        self.assertEqual(rows, [{"fill_id": "A", "fee_cost": ".01"}, {"fill_id": "B"}])
+        self.assertEqual(get.call_args.args[-1]["cursor"], "more")
+        get.side_effect = [{"fills": [], "cursor": "repeat"}] * 2
+        with self.assertRaises(ReadFailure):
+            account_rows("fixture", object(), "/portfolio/fills")

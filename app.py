@@ -68,7 +68,19 @@ def private_kalshi_balance(is_owner):
     return balance if type(balance) is int else None
 
 
-@st.fragment(run_every=5)
+def private_kalshi_portfolio(is_owner):
+    if not is_owner:
+        st.session_state.pop("kalshi_portfolio", None)
+        return None
+    now = time.monotonic()
+    previous = st.session_state.get("kalshi_portfolio")
+    if not previous or now - previous[0] >= 15:
+        previous = (now, paper_request("GET", "/kalshi-portfolio"))
+        st.session_state["kalshi_portfolio"] = previous
+    return previous[1]
+
+
+@st.fragment(run_every=2)
 def dashboard():
     owner_configured, is_owner = owner_account()
     if owner_configured:
@@ -81,6 +93,7 @@ def dashboard():
     event=mobile(
         snapshot=market_snapshot(), paper=state,
         can_view_kalshi_balance=is_owner, kalshi_balance_cents=private_kalshi_balance(is_owner),
+        kalshi_portfolio=private_kalshi_portfolio(is_owner),
         control_error=st.session_state.pop("paper_control_error", False),
         key="xrp_mobile_dashboard", default=None,
     )

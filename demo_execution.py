@@ -39,8 +39,9 @@ def book_fill(book, side, quantity, limit, *, selling, spending_cap=None):
     return filled, int(price)
 
 
-def fetch_fill_book(ticker, closes_at):
-    time.sleep(1)
+def fetch_fill_book(ticker, closes_at, *, delay=1):
+    if delay:
+        time.sleep(delay)
     started = time.time()
     if started >= closes_at:
         return None

@@ -33,4 +33,7 @@ def run_cycle(engine, model, snapshot, budget, limit, fetch_candles=get_binance_
     probabilities = {}
     if engine.active and not engine.position:
         probabilities = live_probabilities(model, snapshot, engine.traded, fetch_candles, clock)
+        engine.analysis = probabilities
+    elif not engine.active:
+        engine.analysis = {}
     return apply_snapshot(engine,snapshot,probabilities,clock(),budget,limit,execution=execution)

@@ -10,8 +10,12 @@ class DemoEngine:
         self.history = []
         self.active = False
         self.traded = set()
+        self.analysis = {}
+        self.equity_samples = []
+        self.session_id = "initial"
+        self.service_config = None
 
-    def step(self, ticker, probability, quotes, budget, limit, age, remaining, *, execution=None, allow_fallback=False, audit=None):
+    def step(self, ticker, probability, quotes, budget, limit, age, remaining, *, execution=None, allow_fallback=False, audit=None, observed_at=None):
         if self.position:
             p = self.position
             if p["ticker"] != ticker:
@@ -25,7 +29,7 @@ class DemoEngine:
                     if fill is None:
                         return
                     quantity, bid = fill
-                self.close(quantity*bid,estimated_fee_cents(quantity,bid),reason)
+                self.close(quantity*bid,estimated_fee_cents(quantity,bid),reason, observed_at)
             return
         if not self.active or not ticker or ticker in self.traded:
             return
@@ -54,7 +58,10 @@ class DemoEngine:
         fee = estimated_fee_cents(n,ask)
         self.ledger.debit(n*ask,fee,budget,limit)
         self.position = dict(ticker=ticker,side=side,quantity=n,entry=ask,cost=n*ask+fee,entry_fee=fee)
-        self.position["lower_confidence"] = bool(lower_confidence)
+        self.position.update(lower_confidence=bool(lower_confidence), entry_observed_at=observed_at,
+                             requested_amount=budget, session_id=self.session_id, predicted_yes=probability,
+                             predicted_probability=probability if side == "YES" else 1-probability,
+                             entry_reason="standard_signal")
         if audit is not None:
             self.position.update(predicted_yes=probability, predicted_probability=probability if side == "YES" else 1-probability,
                                  entry_reason=audit["reason"], expected_net_cents=choice[0],
@@ -62,17 +69,17 @@ class DemoEngine:
                                  executable_candidates=audit["candidates"])
         self.traded.add(ticker)
 
-    def close(self, proceeds, fee, reason):
+    def close(self, proceeds, fee, reason, observed_at=None):
         if self.position is None:
             raise ValueError("No position")
         self.ledger.credit(proceeds,fee)
-        self.history.append(dict(self.position,proceeds=proceeds,exit_fee=fee,exit_price=proceeds // self.position["quantity"],reason=reason,net=proceeds-fee-self.position["cost"]))
+        self.history.append(dict(self.position,proceeds=proceeds,exit_fee=fee,exit_price=proceeds // self.position["quantity"],reason=reason,exit_observed_at=observed_at,net=proceeds-fee-self.position["cost"]))
         self.position = None
 
-    def settle(self, ticker, result):
+    def settle(self, ticker, result, observed_at=None):
         if self.position is None or self.position["ticker"] != ticker or result not in ("YES","NO"):
             return
-        self.close(100*self.position["quantity"] if result == self.position["side"] else 0,0,"settlement")
+        self.close(100*self.position["quantity"] if result == self.position["side"] else 0,0,"settlement", observed_at)
 
 
 def comparison_entry(ticker, probability, quotes, budget, age, remaining, execution, allow_fallback, audit):

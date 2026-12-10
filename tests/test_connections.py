@@ -11,7 +11,8 @@ class ConnectionTests(unittest.TestCase):
         import threading
         service.lock=threading.RLock()
         service.engine.position=None
-        with patch.object(demo_worker,"PaperProbabilityModel") as model, patch.object(demo_worker,"get_market_snapshot",return_value={}), patch.object(demo_worker,"run_cycle") as cycle, patch.object(demo_worker,"save") as save, patch.object(demo_worker.time,"sleep",side_effect=KeyboardInterrupt):
+        service.experiment.accounts = {}
+        with patch.object(demo_worker,"PaperProbabilityModel") as model, patch.object(demo_worker,"get_market_snapshot",return_value={}), patch.object(demo_worker,"run_cycle") as cycle, patch.object(demo_worker,"save") as save, patch.object(demo_worker,"remember_equity"), patch.object(demo_worker.time,"sleep",side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 demo_worker.run_paper(service,lambda:[{}])
             model.return_value.fit.assert_called_once()
@@ -63,3 +64,22 @@ class ConnectionTests(unittest.TestCase):
         request.assert_called_once_with("GET", "/kalshi-balance")
         streamlit.user.is_logged_in = False
         self.assertIsNone(balance(owner()[1]))
+
+
+    def test_private_portfolio_bypasses_cache_for_unverified_session(self):
+        from types import SimpleNamespace
+
+        tree = ast.parse(Path("app.py").read_text())
+        node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "private_kalshi_portfolio")
+        streamlit = SimpleNamespace(session_state={})
+        request = Mock(return_value={"cash": 12345, "sources": {}})
+        env = {"st": streamlit, "time": SimpleNamespace(monotonic=lambda: 123), "paper_request": request}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "app.py", "exec"), env)
+        private = env["private_kalshi_portfolio"]
+        self.assertIsNone(private(False))
+        request.assert_not_called()
+        self.assertEqual(private(True)["cash"], 12345)
+        self.assertEqual(private(True)["cash"], 12345)
+        request.assert_called_once_with("GET", "/kalshi-portfolio")
+        self.assertIsNone(private(False))
+        self.assertFalse(streamlit.session_state)

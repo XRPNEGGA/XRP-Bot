@@ -7,7 +7,7 @@ from demo_engine import DemoEngine
 
 def engine_data(engine):
     return dict(cash=engine.ledger.cash, spent=engine.ledger.spent, entries=engine.ledger.entries,
-                position=engine.position, history=engine.history, traded=sorted(engine.traded))
+                equity_samples=engine.equity_samples, session_id=engine.session_id, position=engine.position, history=engine.history, service_config=engine.service_config, traded=sorted(engine.traded))
 
 
 def save(engine, path):
@@ -44,6 +44,9 @@ def restore(data):
         setattr(engine.ledger,key,data[key])
     engine.ledger.entries=data["entries"]
     engine.position=data["position"]
+    engine.equity_samples = data.get("equity_samples", [])
+    engine.session_id = data.get("session_id", "initial")
+    engine.service_config = data.get("service_config")
     engine.history=data["history"]
     engine.traded=set(data["traded"])
     return engine

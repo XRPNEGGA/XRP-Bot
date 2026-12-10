@@ -44,15 +44,15 @@ def apply_snapshot(engine, snapshot, probabilities, now, budget, limit, *, execu
         managing_position = engine.position is not None
         simulate = partial(execution, closes_at=closes_at) if execution is not None else None
         engine.step(ticker,p,quotes,budget,limit,age,remaining,execution=simulate, allow_fallback=allow_fallback,
-                    audit=audit.setdefault(ticker, {}) if audit is not None else None)
+                    audit=audit.setdefault(ticker, {}) if audit is not None else None, observed_at=now)
         evaluated = True
         if managing_position or engine.position is not None:
             break
     return "processed" if evaluated else "no_eligible_market"
 
-def apply_settlement(engine, market):
+def apply_settlement(engine, market, observed_at=None):
     if market.get("status") not in ("settled","finalized"):
         return
     result = market.get("result")
     if result in ("yes","no"):
-        engine.settle(market.get("ticker"),result.upper())
+        engine.settle(market.get("ticker"),result.upper(), observed_at)

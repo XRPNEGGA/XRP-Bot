@@ -217,8 +217,12 @@ block new entries while open positions remain under paper management until
 exit or official settlement.
 
 Read results in **Live Trading → Paper strategy comparison**. The dashboard
-has three pages, with the Demo/Real balance controls under **Modes** in Bot Control. Compare both
+has five pages. **Modes** selects Demo or locked Real. **Balance** reflects the
+selected mode and the primary paper strategy selected in Bot Control. Compare both
 participation and net after fees across sessions. The existing estimator has
 no independently validated edge, and a paired paper run alone does not prove
 sustainable profitability. This comparison only uses the app's virtual
 ledgers. It does not require Kalshi Demo cash, a transfer, or a new volume.
+
+See the [Current Trade and Balance review](validation/BALANCE_LIVE_REPORT.md)
+for accounting, synchronization and verification details.

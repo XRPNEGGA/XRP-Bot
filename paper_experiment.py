@@ -9,6 +9,7 @@ from demo_execution import paired_execution
 from demo_live import live_probabilities
 from demo_market import apply_settlement, apply_snapshot, timestamp
 from demo_store import engine_data, restore, save_json
+from portfolio import remember_equity
 
 MARKET_SECONDS = 900
 PAPER_CEILING = 10000
@@ -58,7 +59,7 @@ class PaperExperiment:
         markets = self.plan(minutes, budget, limit)
         start = (int(now) // MARKET_SECONDS + 1) * MARKET_SECONDS
         previous = self.session
-        spending = [account.ledger.spent for account in self.accounts.values()]
+        spending = [(account.ledger.spent, account.session_id) for account in self.accounts.values()]
         self.session = dict(start=start, end=start + minutes * 60, markets=markets,
                             budget=budget, limit=limit, stopped_at=None,
                             history_start={n: len(a.history) for n, a in self.accounts.items()},
@@ -66,12 +67,13 @@ class PaperExperiment:
                             decisions={n: {} for n in STRATEGIES})
         for account in self.accounts.values():
             account.ledger.spent = 0
+            account.session_id = str(start)
         try:
             self.persist()
         except OSError:
             self.session = previous
-            for account, spent in zip(self.accounts.values(), spending):
-                account.ledger.spent = spent
+            for account, prior in zip(self.accounts.values(), spending):
+                account.ledger.spent, account.session_id = prior
             raise
 
     def pending_or_running(self, now):
@@ -101,7 +103,7 @@ class PaperExperiment:
                 if ticker not in settled:
                     settled[ticker] = settle_market(ticker)
                 if settled[ticker]:
-                    apply_settlement(account, settled[ticker])
+                    apply_settlement(account, settled[ticker], now)
         slots = {}
         for market in snapshot.get("kalshi_markets", []):
             try:
@@ -181,6 +183,8 @@ class PaperExperiment:
                     slot_audit["last_reason"] = reason
                     reasons = slot_audit["reasons"]
                     reasons[reason] = reasons.get(reason, 0) + 1
+        for account in self.accounts.values():
+            remember_equity(account, snapshot, decision_time)
         self.persist()
 
     def report(self, now=None):
