@@ -185,3 +185,37 @@ Only the Google account with a verified email matching `KALSHI_OWNER_EMAIL`
 can see the live balance. It is unavailable if the worker check fails or
 expires. Viewing the real balance does not submit any order, stop an already
 running paper session, or enable real-money execution.
+
+### Every Market paper comparison
+
+In **Bot Control**, set trade amount and session limit, choose a duration in
+15-minute increments, then confirm **Start paper comparison**. The trial starts
+at the next full XRP window. The preview shows the total scheduled windows and
+the budget required at the configured per-trade amount. The worker rejects
+plans exceeding either account's virtual cash, the session limit, or the
+existing $100 paper ceiling.
+
+This runs Every Market and Selective in two persistent paper accounts alongside
+the existing standalone paper account. They use the same market snapshot,
+probability calculation and available fill book when both request a simulation
+for the same contract. Each can open at most one position per window. Each uses
+its own cash and cumulative fee-inclusive spending. An explicit new comparison
+refreshes only its spending counters; cash, trades, and duplicate protection
+are retained. The paired checkpoint is beside `PAPER_STATE_PATH` with the
+suffix `.comparison.json`.
+
+Both use the current experimental XRP model and the same quote and liquidity
+checks. Every Market also considers the highest modeled net-expectation
+candidate 15–45 seconds before close when the standard signal does not qualify.
+Those trades are marked lower-confidence and their net P&L is tracked
+separately. Market/model disagreement is shown as a diagnostic, not a
+calibrated uncertainty score. Missing data, insufficient liquidity or budget,
+and unresolved positions can cause skipped markets. Stops and session expiry
+block new entries while open positions remain under paper management until
+exit or official settlement.
+
+Read results in **Live Trading → Paper strategy comparison**. Compare both
+participation and net after fees across sessions. The existing estimator has
+no independently validated edge, and a paired paper run alone does not prove
+sustainable profitability. This comparison only uses the app's virtual
+ledgers. It does not require Kalshi Demo cash, a transfer, or a new volume.

@@ -38,6 +38,8 @@ def paper_request(method, path, body=None):
         if not url.startswith("https://"):
             return None
         response=requests.request(method,url+path,headers={"Authorization":"Bearer "+token},json=body,timeout=5,allow_redirects=False)
+        if response.status_code == 400 and path == "/control" and body.get("action") in ("start_comparison", "stop_comparison"):
+            return response.json()
         response.raise_for_status()
         return response.json() if response.status_code == 200 else None
     except (requests.RequestException, KeyError, ValueError, FileNotFoundError):
@@ -88,10 +90,12 @@ def dashboard():
         if state is not None:
             result = paper_request(
                 "POST", "/control",
-                {key: event.get(key) for key in ("active", "budget", "limit", "action", "spent")},
+                {key: event.get(key) for key in ("active", "budget", "limit", "action", "spent", "minutes")},
             )
         if result is None:
             st.session_state["paper_control_error"] = True
+        elif isinstance(result, dict) and isinstance(result.get("error"), str):
+            st.session_state["paper_control_error"] = result["error"]
         st.rerun(scope="fragment")
 
 st.navigation([st.Page(dashboard, title="XRP Trading Bot")], position="hidden").run()

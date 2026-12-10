@@ -2,7 +2,7 @@
 import math
 from demo_fees import estimated_fee_cents, affordable_contracts
 
-def choose_entry(probability, quotes, budget, age_seconds, remaining_seconds):
+def choose_entry(probability, quotes, budget, age_seconds, remaining_seconds, *, lower_confidence=False):
     if not all(math.isfinite(x) for x in (probability, age_seconds, remaining_seconds)):
         return None
     if not 0 <= probability <= 1 or not 0 <= age_seconds <= 10 or remaining_seconds <= 0:
@@ -17,7 +17,7 @@ def choose_entry(probability, quotes, budget, age_seconds, remaining_seconds):
             continue
         cost = n*ask + estimated_fee_cents(n, ask)
         expected = n*p*100-cost
-        if expected >= 0.10*n*100:
+        if lower_confidence or expected >= 0.10*n*100:
             candidates.append((expected, side, n, ask, cost))
     return max(candidates) if candidates else None
 

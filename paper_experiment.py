@@ -1,0 +1,194 @@
+"""Isolated paper accounts for an opt-in Every Market comparison."""
+import json
+import math
+from pathlib import Path
+import time
+
+from demo_engine import DemoEngine
+from demo_execution import paired_execution
+from demo_live import live_probabilities
+from demo_market import apply_settlement, apply_snapshot, timestamp
+from demo_store import engine_data, restore, save_json
+
+MARKET_SECONDS = 900
+PAPER_CEILING = 10000
+STRATEGIES = ("every_market", "selective")
+
+
+def finite_value(value):
+    return value if type(value) in (int, float) and math.isfinite(value) else None
+
+
+class PaperExperiment:
+    def __init__(self, path):
+        self.path = Path(str(path) + ".comparison.json")
+        self.session = None
+        self.signal = None
+        self.accounts = {name: DemoEngine() for name in STRATEGIES}
+        if self.path.exists():
+            saved = json.loads(self.path.read_text())
+            self.session = saved["session"]
+            self.accounts = {name: restore(saved["accounts"][name]) for name in STRATEGIES}
+
+    def persist(self):
+        save_json(dict(session=self.session, accounts={
+            name: engine_data(account) for name, account in self.accounts.items()
+        }), self.path)
+
+    def plan(self, minutes, budget, limit):
+        if type(minutes) is not int or not 15 <= minutes <= 1440 or minutes % 15:
+            raise ValueError("Choose 15 minutes to 24 hours in 15-minute increments.")
+        if type(budget) is not int or type(limit) is not int or not 0 < budget <= limit <= PAPER_CEILING:
+            raise ValueError("Trade amount must fit the session limit and the $100 paper ceiling.")
+        markets = minutes // 15
+        required = budget * markets
+        available = min(limit, *(account.ledger.cash for account in self.accounts.values()))
+        if required > available:
+            detail = " This exceeds the $100 paper ceiling." if required > PAPER_CEILING else ""
+            raise ValueError(
+                "{} markets at ${:.2f} per trade need ${:.2f} per account. Available per account: ${:.2f}."
+                .format(markets, budget / 100, required / 100, available / 100) + detail
+            )
+        return markets
+
+    def start(self, minutes, budget, limit, now=None):
+        now = time.time() if now is None else now
+        if self.pending_or_running(now) or any(a.position for a in self.accounts.values()):
+            raise ValueError("Stop the comparison and wait for both positions to close first.")
+        markets = self.plan(minutes, budget, limit)
+        start = (int(now) // MARKET_SECONDS + 1) * MARKET_SECONDS
+        previous = self.session
+        spending = [account.ledger.spent for account in self.accounts.values()]
+        self.session = dict(start=start, end=start + minutes * 60, markets=markets,
+                            budget=budget, limit=limit, stopped_at=None,
+                            history_start={n: len(a.history) for n, a in self.accounts.items()},
+                            slots={n: [] for n in STRATEGIES}, observed_slots=[])
+        for account in self.accounts.values():
+            account.ledger.spent = 0
+        try:
+            self.persist()
+        except OSError:
+            self.session = previous
+            for account, spent in zip(self.accounts.values(), spending):
+                account.ledger.spent = spent
+            raise
+
+    def pending_or_running(self, now):
+        return bool(self.session and self.session["stopped_at"] is None and now < self.session["end"])
+
+    def stop(self, now=None):
+        if not self.session:
+            raise ValueError("No comparison session.")
+        old = self.session["stopped_at"]
+        self.session["stopped_at"] = time.time() if now is None else now
+        try:
+            self.persist()
+        except OSError:
+            self.session["stopped_at"] = old
+            raise
+
+    def cycle(self, model, snapshot, *, settle_market, clock=time.time, execution=None):
+        now = clock()
+        if not self.session or not (self.pending_or_running(now) or any(a.position for a in self.accounts.values())):
+            return
+        session = self.session
+        eligible_now = self.pending_or_running(now) and session["start"] <= now
+        settled = {}
+        for account in self.accounts.values():
+            if account.position and now >= account.position["market_closes_at"]:
+                ticker = account.position["ticker"]
+                if ticker not in settled:
+                    settled[ticker] = settle_market(ticker)
+                if settled[ticker]:
+                    apply_settlement(account, settled[ticker])
+        slots = {}
+        for market in snapshot.get("kalshi_markets", []):
+            try:
+                opened = timestamp(market["open_time"])
+                closed = timestamp(market["close_time"])
+                if session["start"] <= opened <= now < closed <= session["end"]:
+                    slots[market["ticker"]] = (int((opened - session["start"]) // MARKET_SECONDS), closed)
+            except (KeyError, ValueError, TypeError, AttributeError):
+                continue
+        available_accounts = [account for account in self.accounts.values()
+                              if not account.position and account.ledger.cash > 0
+                              and account.ledger.spent < session["limit"]]
+        try:
+            age = now - timestamp(snapshot["timestamp"])
+            fresh = math.isfinite(age) and 0 <= age <= 10
+        except (KeyError, ValueError, TypeError, AttributeError):
+            fresh = False
+        if eligible_now and fresh:
+            session["observed_slots"] = sorted(set(session["observed_slots"]) | {value[0] for value in slots.values()})
+        probabilities = {}
+        if fresh and eligible_now and available_accounts and slots:
+            candidates = dict(snapshot, kalshi_markets=[
+                market for market in snapshot.get("kalshi_markets", []) if market.get("ticker") in slots
+            ])
+            excluded = set.intersection(*(account.traded for account in available_accounts))
+            probabilities = live_probabilities(model, candidates, excluded, clock=clock)
+        self.signal = None
+        for market in snapshot.get("kalshi_markets", []):
+            ticker = market.get("ticker")
+            if fresh and eligible_now and ticker in slots:
+                bid = finite_value(market.get("yes_bid"))
+                ask = finite_value(market.get("yes_ask"))
+                midpoint = (bid + ask) / 2 if bid is not None and ask is not None and 0 <= bid <= ask <= 1 else None
+                p = finite_value(probabilities.get(ticker))
+                binance = snapshot.get("binance", {})
+                short = finite_value(binance.get("change_1m"))
+                medium = finite_value(binance.get("change_5m"))
+                self.signal = dict(ticker=ticker, probability=p, midpoint=midpoint,
+                                   disagreement=abs(p - midpoint) if p is not None and midpoint is not None else None,
+                                   momentum_1m=short, momentum_5m=medium,
+                                   mixed_momentum=short * medium < 0 if short is not None and medium is not None else None,
+                                   volatility_1m=finite_value(binance.get("volatility_1m")),
+                                   yes_spread=finite_value(market.get("yes_spread_cents")),
+                                   volume=finite_value(market.get("volume")),
+                                   open_interest=finite_value(market.get("open_interest")))
+                break
+        execution = execution or paired_execution()
+        decision_time = clock()
+        for name, account in self.accounts.items():
+            eligible = {ticker: p for ticker, p in probabilities.items()
+                        if ticker in slots and slots[ticker][0] not in session["slots"][name]}
+            account.active = eligible_now and self.pending_or_running(decision_time)
+            had_position = account.position is not None
+            apply_snapshot(account, snapshot, eligible, decision_time, session["budget"], session["limit"],
+                           execution=execution, allow_fallback=name == "every_market")
+            if not had_position and account.position:
+                slot, closes_at = slots[account.position["ticker"]]
+                account.position["market_closes_at"] = closes_at
+                session["slots"][name].append(slot)
+        self.persist()
+
+    def report(self, now=None):
+        now = time.time() if now is None else now
+        if not self.session:
+            return None
+        s = self.session
+        cutoff = min(now, s["end"], s["stopped_at"] if s["stopped_at"] is not None else s["end"])
+        elapsed = max(0, int((cutoff - s["start"]) // MARKET_SECONDS))
+        status = ("stopped" if s["stopped_at"] is not None else "complete" if now >= s["end"]
+                  else "scheduled" if now < s["start"] else "running")
+        report = dict(status=status, start=s["start"], end=s["end"], markets=s["markets"],
+                      remaining_seconds=max(0, int(s["end"] - max(now, s["start"]))) if self.pending_or_running(now) else 0,
+                      accounts={}, observed=len(s["observed_slots"]), signal=self.signal if status == "running" else None)
+        for name, engine in self.accounts.items():
+            trades = engine.history[s["history_start"][name]:]
+            net = sum(trade["net"] for trade in trades)
+            slots_traded = s["slots"][name]
+            lower = sum(bool(trade.get("lower_confidence")) for trade in trades)
+            wins = sum(trade["net"] > 0 for trade in trades)
+            losses = sum(trade["net"] < 0 for trade in trades)
+            report["accounts"][name] = dict(
+                traded=len(slots_traded), completed=len(trades), skipped=elapsed - sum(slot < elapsed for slot in slots_traded),
+                participation=round(100 * len(slots_traded) / s["markets"], 1),
+                standard=len(trades) - lower, lower_confidence=lower, wins=wins, losses=losses, net=net,
+                lower_confidence_net=sum(trade["net"] for trade in trades if trade.get("lower_confidence")),
+                standard_net=sum(trade["net"] for trade in trades if not trade.get("lower_confidence")),
+                average_per_market=round(net / elapsed) if elapsed else None,
+                remaining_budget=max(0, min(engine.ledger.cash, s["limit"] - engine.ledger.spent)),
+                position=engine.position, cash=engine.ledger.cash,
+            )
+        return report

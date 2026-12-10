@@ -4,8 +4,20 @@
 .contract-metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:12px 0;text-align:center}
 #contractView h2{margin:0}#closeWatch{padding:6px 12px}
 .watch-bid{color:#00dfff}.watch-ask{color:#dbacff}
+#comparisonMinutes{background:#131a29;color:#f4f8ff;border:1px solid #343b59;border-radius:8px;padding:8px;margin:8px 0;width:100%}
+#stopComparison{margin-top:8px}.comparison-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.comparison-results dt{color:#a6b0c6;font-size:.82rem}.comparison-results dd{margin:2px 0 10px;font-weight:700}
 </style></head><body><main><header><svg class="logo" viewBox="0 0 48 48"><path d="M3 3L17 19Q24 25 31 19L45 3M3 45L17 29Q24 23 31 29L45 45" fill="none" stroke="currentColor" stroke-width="5"/></svg><div><strong>XRP Trading Bot</strong><small>Kalshi 15-Minute Markets</small></div><span class="badge" id="viewBadge">◆ Demo</span></header><div class="card split"><span id="balanceLabel">Virtual cash balance</span><strong id="balance">—</strong></div>
-<section class="screen" id="Control"><div class="heading"><span class="icon" data-icon="target"></span><div><h1>Bot Control</h1><p>Set your trade amount, spending limit,<br> and activate the bot.</p></div></div><div class="grid"><div class="card"><div class="label">◉ Trade Amount</div><div class="sub">Per Trade (USD)</div><div class="step"><button data-step="amount,-1">−</button><output id="amount">$5</output><button data-step="amount,1">+</button></div></div><div class="card"><div class="label" style="color:#e4baff">▣ Spending Limit</div><div class="sub">Per Session (USD)</div><div class="step"><button data-step="limit,-1">−</button><output id="limit">$5</output><button data-step="limit,1">+</button></div></div></div><div class="card split"><div><div class="label">◷ Next Contract (XRP)</div><p>XRP in 15 Minutes</p></div><div class="center"><small>Time Left</small><div class="clock" id="clock">—:—</div></div></div><div class="card"><h2>Outcome Probabilities</h2><div class="grid"><div class="prob yes">YES<b id="yes">—</b></div><div class="prob no">NO<b id="no">—</b></div></div><p class="muted">Market-implied probabilities</p></div><button class="activate" id="activate">▶ Activate Bot</button><p class="center muted" id="status">Demo monitoring only. No orders or worker control connected.</p><div class="card"><div class="row split"><span>Paper session spending</span><strong id="sessionSpent">—</strong></div><button class="activate" id="newSession" disabled>Start New Paper Session</button></div></section>
+<section class="screen" id="Control"><div class="heading"><span class="icon" data-icon="target"></span><div><h1>Bot Control</h1><p>Set your trade amount, spending limit,<br> and activate the bot.</p></div></div><div class="grid"><div class="card"><div class="label">◉ Trade Amount</div><div class="sub">Per Trade (USD)</div><div class="step"><button data-step="amount,-1">−</button><output id="amount">$5</output><button data-step="amount,1">+</button></div></div><div class="card"><div class="label" style="color:#e4baff">▣ Spending Limit</div><div class="sub">Per Session (USD)</div><div class="step"><button data-step="limit,-1">−</button><output id="limit">$5</output><button data-step="limit,1">+</button></div></div></div><div class="card split"><div><div class="label">◷ Next Contract (XRP)</div><p>XRP in 15 Minutes</p></div><div class="center"><small>Time Left</small><div class="clock" id="clock">—:—</div></div></div><div class="card"><h2>Outcome Probabilities</h2><div class="grid"><div class="prob yes">YES<b id="yes">—</b></div><div class="prob no">NO<b id="no">—</b></div></div><p class="muted">Market-implied probabilities</p></div><button class="activate" id="activate">▶ Activate Bot</button><p class="center muted" id="status">Demo monitoring only. No orders or worker control connected.</p><div class="card"><div class="row split"><span>Paper session spending</span><strong id="sessionSpent">—</strong></div><button class="activate" id="newSession" disabled>Start New Paper Session</button></div><div class="card" id="comparisonControls">
+ <h2>Every Market comparison</h2>
+ <p class="muted">Runs Every Market and Selective on separate paper accounts with the amounts above. Starts at the next full 15-minute window.</p>
+ <label for="comparisonMinutes">Session duration (minutes)</label>
+ <input id="comparisonMinutes" type="number" min="15" max="1440" step="15" value="60">
+ <p id="comparisonPlan" role="status"></p>
+ <button id="startComparison" class="activate" type="button" disabled>Start paper comparison</button>
+ <button id="stopComparison" type="button" hidden>Stop new entries</button>
+ <p id="comparisonStatus" role="status"></p>
+</div></section>
 <section class="screen" id="Performance" hidden><div class="heading"><span class="icon" data-icon="trophy"></span><div><h1>Live Trading</h1><p>Watch the bot's trades and results in real time.</p></div></div><div class="card" id="contractView" hidden role="region" aria-labelledby="contractTitle">
  <div class="row split"><h2 id="contractTitle">Live contract</h2><button id="closeWatch" type="button">Back</button></div>
  <p class="muted" id="contractTicker"></p>
@@ -15,14 +27,21 @@
  <svg id="contractChart" class="chart" viewBox="0 0 320 150" role="img" aria-label="Observed contract bid and ask in cents"></svg>
  <div class="row split"><small id="watchStart">—</small><small id="watchEnd">—</small></div>
  <p class="muted"><span class="watch-bid">Bid</span> · <span class="watch-ask">Ask</span> · In-app observations</p>
-</div><div class="card hero"><h2>XRP Price</h2><div class="price" id="price">—</div><p id="change">Binance XRP/USDT proxy</p></div><div class="card"><h2>XRP Price (Live)</h2><svg class="chart" id="chart" viewBox="0 0 320 165"></svg><p class="muted" id="chartStatus">Waiting for data</p><div class="row split"><span>Paper P&amp;L</span><strong id="chartPnl">—</strong></div><p>Realized <span id="realizedPnl">—</span> · Unrealized <span id="unrealizedPnl">—</span></p></div><div class="card stats"><div>Total P&L<b id="pnl">—</b></div><div>Win Rate<b id="wins">—</b></div><div>Trades<b id="trades">—</b></div></div><div class="card"><details><summary>Current Trade (Live)　›</summary><p id="position">No connected position.</p><button class="activate" id="watchLive" type="button" hidden>Watch live</button><div class="stats"><div>Entry<b id="entry">—</b></div><div>Current<b id="bid">—</b></div><div>Target<b id="target">—</b></div></div></details></div><div class="card"><h2>Trade Activity (Live)</h2><p id="activity">No recorded trades.</p></div><details class="card"><summary>View Full History　›</summary><p id="history" style="white-space:pre-wrap"></p></details></section>
+</div><div class="card hero"><h2>XRP Price</h2><div class="price" id="price">—</div><p id="change">Binance XRP/USDT proxy</p></div><div class="card"><h2>XRP Price (Live)</h2><svg class="chart" id="chart" viewBox="0 0 320 165"></svg><p class="muted" id="chartStatus">Waiting for data</p><div class="row split"><span>Paper P&amp;L</span><strong id="chartPnl">—</strong></div><p>Realized <span id="realizedPnl">—</span> · Unrealized <span id="unrealizedPnl">—</span></p></div><div class="card stats"><div>Total P&L<b id="pnl">—</b></div><div>Win Rate<b id="wins">—</b></div><div>Trades<b id="trades">—</b></div></div><div class="card"><details><summary>Current Trade (Live)　›</summary><p id="position">No connected position.</p><button class="activate" id="watchLive" type="button" hidden>Watch live</button><div class="stats"><div>Entry<b id="entry">—</b></div><div>Current<b id="bid">—</b></div><div>Target<b id="target">—</b></div></div></details></div><div class="card"><h2>Trade Activity (Live)</h2><p id="activity">No recorded trades.</p></div><details class="card"><summary>View Full History　›</summary><p id="history" style="white-space:pre-wrap"></p></details><div class="card" id="comparisonResults" hidden>
+ <h2>Paper strategy comparison</h2>
+ <p id="comparisonWindow" class="muted"></p><p id="comparisonSignal" class="muted"></p>
+ <div class="comparison-results">
+  <div><h3>Every Market</h3><dl id="everyMarketStats"></dl></div>
+  <div><h3>Selective</h3><dl id="selectiveStats"></dl></div>
+ </div>
+</div></section>
 <section class="screen" id="Markets" hidden><div class="heading"><span class="icon" data-icon="chart"></span><div><h1>Market Comparison</h1><p>Live XRP price and Kalshi contract data.</p></div></div><div class="card"><h2>Binance XRP/USDT</h2><div class="row split"><span>Latest price</span><strong id="comparisonPrice">—</strong></div></div><div class="card"><h2>Kalshi 15-Minute Contract (XRP)</h2><div class="row split"><span>XRP Higher in 15 Minutes?</span><strong id="marketQuote">—</strong></div><p class="muted">Public market quotes • view only</p></div></section>
 <section class="screen" id="Modes" hidden><div class="heading"><span class="icon" data-icon="layers"></span><div><h1>Modes</h1><p>Choose which account balance to view.</p></div></div><div class="card mode selected"><h2>♧ Demo Mode <span style="float:right;color:#00dfff">◉</span></h2><p>Activate the bot to make simulated trades on live Kalshi XRP contracts with virtual cash.</p><p class="muted">Simulated fills use live order book depth, a short delay, and estimated fees.</p><button id="viewDemo" class="activate" type="button" aria-pressed="true">View demo</button></div><div class="card mode real"><h2>▣ Real Mode <span style="float:right;color:#a6a0c8">○</span></h2><p>Real-money trading is disabled. When enabled, trades will follow the trade amount and session limit you set in Bot Control, including fees.</p><p class="muted">Locked</p><p id="kalshiConnection" role="status">Kalshi account check unavailable</p><button id="viewReal" class="activate" type="button" aria-pressed="false">View real balance</button><p id="realBalanceNote" class="muted" hidden></p></div><div class="card"><p>ⓘ Paper trade and session settings can be configured up to $100.</p></div></section>
 </main><nav class="nav" aria-label="App navigation"></nav>
 <script>
 const icons={target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12L22 2"/>',home:'<path d="M2 11L12 2 22 11M5 10V22H10V15H14V22H19V10"/>',chart:'<path d="M3 21V13H7V21M10 21V8H14V21M17 21V3H21V21"/>',trophy:'<path d="M7 3H17V10Q17 16 12 16Q7 16 7 10ZM7 5H3V9Q3 13 8 13M17 5H21V9Q21 13 16 13M12 16V21M7 21H17"/>',layers:'<path d="M2 7L12 2 22 7 12 12ZM2 12L12 17 22 12M2 17L12 22 22 17"/>'};const svg=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icons[k]+'</svg>';document.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=svg(e.dataset.icon));const nav=document.querySelector('nav');for(const [name,k,label] of [['Control','home','Bot Control'],['Performance','trophy','Live Trading'],['Markets','chart','Market Comparison'],['Modes','layers','Modes']]){const b=document.createElement('button');b.innerHTML=svg(k)+label;b.className=name==='Control'?'active':'';b.onclick=()=>{document.querySelectorAll('.screen').forEach(s=>s.hidden=s.id!==name);nav.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));window.scrollTo(0,0)};nav.append(b)}
 let values={amount:5,limit:5},active=false,connected=false,pending=false;
-document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{if(active||pending||realView)return;const [k,d]=b.dataset.step.split(',');values[k]=Math.min(100,Math.max(1,values[k]+Number(d)));set(k,'$'+values[k])});
+document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{if(active||pending||realView)return;const [k,d]=b.dataset.step.split(',');values[k]=Math.min(100,Math.max(1,values[k]+Number(d)));set(k,'$'+values[k]);renderComparison(latestPaper)});
 document.getElementById('activate').disabled=true;
 function sendControl(fields){
  if(realView)return;
@@ -146,9 +165,77 @@ function renderAccountMode(p){
 function setBalanceView(real){
  realView=real;
  renderAccountMode(latestPaper);
+ renderComparison(latestPaper);
 }
 document.getElementById('viewDemo').onclick=()=>setBalanceView(false);
 document.getElementById('viewReal').onclick=()=>setBalanceView(true);
+function renderComparison(p){
+ const start=document.getElementById('startComparison'),stop=document.getElementById('stopComparison');
+ const duration=document.getElementById('comparisonMinutes');
+ const minutes=Number(duration.value), markets=minutes/15;
+ const budget=values.amount*100, limit=values.limit*100, required=budget*markets;
+ const trial=p?.comparison, running=['running','scheduled'].includes(trial?.status);
+ const position=trial&&Object.values(trial.accounts).some(account=>account.position);
+ const available=p?.comparison_available;
+ const money=c=>Number.isFinite(c)?(c<0?'−':'')+'$'+(Math.abs(c)/100).toFixed(2):'—';
+ let message='';
+ if(p&&typeof available!=='number')message='The paper worker does not support comparisons yet.';
+ else if(!Number.isInteger(markets)||markets<1||markets>96)message='Choose a duration in 15-minute increments, up to 24 hours.';
+ else if(required>10000)message=markets+' markets at '+money(budget)+' exceed the $100 paper ceiling.';
+ else if(required>Math.min(limit,available??0))message=markets+' markets need '+money(required)+' per account. Increase the session limit, shorten the session, or lower the trade amount.';
+ else message=markets+' markets · '+money(required)+' required per account at the selected trade amount.';
+ set('comparisonPlan',message);
+ start.disabled=realView||pending||!p||typeof available!=='number'||running||!!position||
+     !Number.isInteger(markets)||markets<1||markets>96||required>Math.min(limit,available,10000);
+ duration.disabled=running;
+ stop.hidden=!running;
+ stop.disabled=realView||pending;
+ set('comparisonStatus',trial?.status==='scheduled'?'Starts at '+new Date(trial.start*1000).toLocaleTimeString()+'.':
+     trial?.status==='running'?'Paper comparison running.':trial?.status==='stopped'?'Comparison stopped. Open positions are still managed.':'');
+ document.getElementById('comparisonResults').hidden=!trial;
+ if(!trial)return;
+ set('comparisonWindow',trial.markets+' scheduled · '+trial.observed+' observed · '+Math.ceil(trial.remaining_seconds/60)+' min remaining');
+ const signal=trial.signal;
+ const number=(v,d=2)=>Number.isFinite(v)?v.toFixed(d):'—';
+ const probability=v=>Number.isFinite(v)?(100*v).toFixed(1)+'%':'—';
+ set('comparisonSignal',signal?
+     signal.ticker+' · Experimental YES '+probability(signal.probability)+' · Market '+probability(signal.midpoint)+
+     ' · Disagreement '+probability(signal.disagreement)+' · XRP 1m '+number(signal.momentum_1m)+'% · 5m '+
+     number(signal.momentum_5m)+'% · Volatility '+number(signal.volatility_1m)+'% · YES spread '+
+     number(signal.yes_spread,1)+'¢ · Volume '+number(signal.volume,0)+' · Open interest '+number(signal.open_interest,0)+
+     (signal.mixed_momentum?' · Mixed momentum':''):
+     'Waiting for fresh market data. The model is experimental.');
+ for(const [name,id] of [['every_market','everyMarketStats'],['selective','selectiveStats']]){
+  const account=trial.accounts[name];
+  const fields=[
+   ['Markets available',trial.markets],['Markets traded',account.traded],['Completed trades',account.completed],
+   ['Markets skipped',account.skipped],['Participation',account.participation+'%'],
+   ['Standard-signal trades',account.standard],['Lower-confidence trades',account.lower_confidence],
+   ['Wins / losses',account.wins+' / '+account.losses],['Net after fees',money(account.net)],
+   ['Standard-signal net',money(account.standard_net)],['Lower-confidence net',money(account.lower_confidence_net)],
+   ['Average per elapsed market',money(account.average_per_market)],['Remaining budget',money(account.remaining_budget)],
+   ['Open position',account.position?account.position.side+' · '+account.position.quantity+' contracts':'None']
+  ];
+  const list=document.getElementById(id);
+  list.replaceChildren(...fields.flatMap(([label,value])=>{
+    const term=document.createElement('dt'), detail=document.createElement('dd');
+    term.textContent=label;detail.textContent=value;return [term,detail];
+  }));
+ }
+}
+document.getElementById('comparisonMinutes').oninput=()=>renderComparison(latestPaper);
+document.getElementById('startComparison').onclick=()=>{
+ if(document.getElementById('startComparison').disabled)return;
+ if(!window.confirm('Start a new comparison session? This sets a new spending limit for each comparison account and keeps its balance and history.'))return;
+ sendControl({action:'start_comparison', minutes:Number(document.getElementById('comparisonMinutes').value),
+  budget:values.amount*100,limit:values.limit*100});
+ renderComparison(latestPaper);
+};
+document.getElementById('stopComparison').onclick=()=>{
+ if(document.getElementById('stopComparison').disabled)return;
+ sendControl({action:'stop_comparison'});
+ renderComparison(latestPaper);
+};
 function renderPaper(p){
  connected=!!p;pending=false;active=!!p?.active;
  spent=p?.spent??0;
@@ -194,7 +281,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){tick();re
 window.addEventListener('pageshow',()=>{tick();refresh();});
 let snapshot=null;
 function send(type,extra={}){window.parent.postMessage({isStreamlitMessage:true,type,...extra},'*');}
-window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.type!=='streamlit:render')return;snapshot=e.data.args.snapshot;ownerBalance=e.data.args.can_view_kalshi_balance===true;kalshiBalance=ownerBalance?e.data.args.kalshi_balance_cents:null;renderPaper(e.data.args.paper);if(e.data.args.control_error)set('status','Worker did not confirm the request. Check the latest session state before retrying.');refresh();});
+window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.type!=='streamlit:render')return;snapshot=e.data.args.snapshot;ownerBalance=e.data.args.can_view_kalshi_balance===true;kalshiBalance=ownerBalance?e.data.args.kalshi_balance_cents:null;renderPaper(e.data.args.paper);renderComparison(e.data.args.paper);if(typeof e.data.args.control_error==='string')set('comparisonStatus',e.data.args.control_error);else if(e.data.args.control_error)set('status','Worker did not confirm the request. Check the latest session state before retrying.');refresh();});
 async function getKalshi(){if(!snapshot||!Array.isArray(snapshot.markets)||Date.now()-snapshot.fetched_at>30000)throw Error('Stale or unavailable server feed');return snapshot;}
 send('streamlit:componentReady',{apiVersion:1});send('streamlit:setFrameHeight',{height:850});
 function binanceCloses(candles, now){

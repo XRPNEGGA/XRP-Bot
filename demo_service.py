@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from demo_fees import estimated_fee_cents
 from demo_market import cents, timestamp
 from demo_store import load, save
+from paper_experiment import PaperExperiment
 
 class PaperService:
     def __init__(self,path,token):
@@ -15,6 +16,7 @@ class PaperService:
         self.path=path
         self.token=token
         self.engine=load(path)
+        self.experiment = PaperExperiment(path)
         self.lock=threading.RLock()
         self.budget=500
         self.limit=500
@@ -49,7 +51,10 @@ class PaperService:
             return dict(realized_pnl=realized, unrealized_pnl=unrealized, position_bid=bid,
                         cash=e.ledger.cash,spent=e.ledger.spent,active=e.active,
                         position=e.position,history=list(e.history),budget=self.budget,
-                        limit=self.limit,real_mode_locked=True,kalshi_account_status=self.kalshi_account_status)
+                        limit=self.limit,real_mode_locked=True,kalshi_account_status=self.kalshi_account_status,
+                        comparison=self.experiment.report(), comparison_available=min(
+                            account.ledger.cash for account in self.experiment.accounts.values()
+                        ))
 
     def account_balance(self):
         with self.lock:
@@ -59,6 +64,12 @@ class PaperService:
 
     def control(self,body):
         with self.lock:
+            if body.get("action") == "start_comparison":
+                self.experiment.start(body.get("minutes"), body.get("budget"), body.get("limit"))
+                return self.state()
+            if body.get("action") == "stop_comparison":
+                self.experiment.stop()
+                return self.state()
             if body.get("action") == "new_session":
                 if self.engine.active or self.engine.position is not None:
                     raise ValueError("Stop the bot and wait for any open position to close")
@@ -119,6 +130,11 @@ class PaperService:
                     body=json.loads(self.rfile.read(n))
                     if not isinstance(body,dict):
                         raise ValueError("Invalid body")
+                    if body.get("action") in ("start_comparison", "stop_comparison"):
+                        try:
+                            return self.respond(200, service.control(body))
+                        except ValueError as exc:
+                            return self.respond(400, {"error": str(exc)})
                     return self.respond(200,service.control(body))
                 except OSError:
                     return self.respond(503,{"error":"Paper state could not be saved"})

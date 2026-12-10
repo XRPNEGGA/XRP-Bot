@@ -11,7 +11,7 @@ class DemoEngine:
         self.active = False
         self.traded = set()
 
-    def step(self, ticker, probability, quotes, budget, limit, age, remaining, *, execution=None):
+    def step(self, ticker, probability, quotes, budget, limit, age, remaining, *, execution=None, allow_fallback=False):
         if self.position:
             p = self.position
             if p["ticker"] != ticker:
@@ -33,6 +33,9 @@ class DemoEngine:
         if available <= 0:
             return
         choice = choose_entry(probability,quotes,available,age,remaining)
+        lower_confidence = choice is None and allow_fallback and 15 <= remaining <= 45
+        if lower_confidence:
+            choice = choose_entry(probability, quotes, available, age, remaining, lower_confidence=True)
         if choice is None:
             return
         _, side, n, ask, _ = choice
@@ -44,6 +47,7 @@ class DemoEngine:
         fee = estimated_fee_cents(n,ask)
         self.ledger.debit(n*ask,fee,budget,limit)
         self.position = dict(ticker=ticker,side=side,quantity=n,entry=ask,cost=n*ask+fee,entry_fee=fee)
+        self.position["lower_confidence"] = bool(lower_confidence)
         self.traded.add(ticker)
 
     def close(self, proceeds, fee, reason):

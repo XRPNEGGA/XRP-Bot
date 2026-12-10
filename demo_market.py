@@ -16,7 +16,7 @@ def cents(value):
         pass
     return None
 
-def apply_snapshot(engine, snapshot, probabilities, now, budget, limit, *, execution=None):
+def apply_snapshot(engine, snapshot, probabilities, now, budget, limit, *, execution=None, allow_fallback=False):
     try:
         age = now-timestamp(snapshot["timestamp"])
     except (KeyError, ValueError, TypeError, AttributeError):
@@ -43,7 +43,7 @@ def apply_snapshot(engine, snapshot, probabilities, now, budget, limit, *, execu
         quotes = {side: tuple(cents(market.get(side.lower()+"_"+field)) for field in ("bid","ask")) for side in ("YES","NO")}
         managing_position = engine.position is not None
         simulate = partial(execution, closes_at=closes_at) if execution is not None else None
-        engine.step(ticker,p,quotes,budget,limit,age,remaining,execution=simulate)
+        engine.step(ticker,p,quotes,budget,limit,age,remaining,execution=simulate, allow_fallback=allow_fallback)
         evaluated = True
         if managing_position or engine.position is not None:
             break

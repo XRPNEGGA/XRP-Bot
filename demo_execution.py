@@ -35,7 +35,7 @@ def book_fill(book, side, quantity, limit, *, selling):
     return filled, int(price)
 
 
-def simulate_fill(ticker, side, quantity, limit, *, selling, closes_at):
+def fetch_fill_book(ticker, closes_at):
     time.sleep(1)
     started = time.time()
     if started >= closes_at:
@@ -53,4 +53,24 @@ def simulate_fill(ticker, side, quantity, limit, *, selling, closes_at):
     now = time.time()
     if not started <= now < closes_at or now - started > 3:
         return None
-    return book_fill(payload, side, quantity, limit, selling=selling)
+    return payload
+
+
+def simulate_fill(ticker, side, quantity, limit, *, selling, closes_at):
+    payload = fetch_fill_book(ticker, closes_at)
+    return book_fill(payload, side, quantity, limit, selling=selling) if payload is not None else None
+
+
+def paired_execution():
+    books = {}
+
+    def execute(ticker, side, quantity, limit, *, selling, closes_at):
+        if ticker not in books:
+            books[ticker] = fetch_fill_book(ticker, closes_at), time.time()
+        payload, observed = books[ticker]
+        now = time.time()
+        if payload is None or not observed <= now < closes_at or now - observed > 5:
+            return None
+        return book_fill(payload, side, quantity, limit, selling=selling)
+
+    return execute
