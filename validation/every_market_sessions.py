@@ -33,6 +33,8 @@ def activate(wrapper, duration, budget):
     with patch("paper_experiment.time.time", return_value=START - 1):
         wrapper.control({"action": "start_comparison", "minutes": duration,
                          "budget": budget, "limit": budget * (duration // 15)})
+    wrapper.advance_windows(START-1, model_ready=True, snapshot=read_fixture(-1,899,"eligible")[2])
+    wrapper.advance_windows(START, model_ready=True, snapshot=read_fixture(0,0,"eligible")[2])
 
 
 def read_fixture(index, offset, scenario):

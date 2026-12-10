@@ -20,8 +20,19 @@ input:focus-visible,select:focus-visible{outline:2px solid #A78BFA;outline-offse
 #status[data-phase=standby]{color:#A78BFA}#status[data-phase=analyzing],#status[data-phase=connecting],#status[data-phase=loading_history]{color:#00CFFF}
 #status[data-phase=active],#status[data-phase=managing]{color:#36EBA6}#status[data-phase=error],#status[data-phase=stopping],#status[data-phase=connection_interrupted]{color:#FF7692}
 #workerTasks{color:#777786}.trade-result{font-weight:700}.trade-breakdown{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;padding:6px 0}.trade-breakdown p{margin:0}
+.session-card{margin:8px 0}.session-line{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.session-state,.session-time{display:flex;align-items:center;gap:6px;min-width:0}.session-time{color:#D0C5E5;white-space:nowrap;font-variant-numeric:tabular-nums}
+.session-time svg{width:16px;height:16px;color:#A78BFA}.session-dot{width:8px;height:8px;border-radius:50%;background:#777786;flex-shrink:0}
+.session-card[data-phase=active] .session-dot{background:#36EBA6}.session-card[data-phase=initializing] .session-dot,.session-card[data-phase=ready] .session-dot{background:#00CFFF}
+.session-card[data-phase=stopping] .session-dot,.session-card[data-phase=failed] .session-dot{background:#FF7692}
+.session-track{height:3px;background:#303044;border-radius:3px;overflow:hidden;margin:8px 0}.session-track span{display:block;height:100%;background:#00CFFF;border-radius:3px;width:0}
+.session-bottom{font-size:11px;color:#A9A2BA}.session-bottom span:last-child{text-align:right}
+.price-head{transition:transform 220ms ease-out}.price-halo{transform-box:fill-box;transform-origin:center;animation:price-pulse 1.7s ease-out infinite}
+@keyframes price-pulse{from{transform:scale(.6);opacity:.72}to{transform:scale(1.65);opacity:.06}}
+@media(prefers-reduced-motion:reduce){.price-head{transition:none}.price-halo{animation:none}}
+.live-dot{width:7px;height:7px;border-radius:50%;background:#36EBA6}.live-dot[hidden]{display:none}
 </style></head><body><main><header><svg class="logo" viewBox="0 0 48 48"><path d="M3 3L17 19Q24 25 31 19L45 3M3 45L17 29Q24 23 31 29L45 45" fill="none" stroke="currentColor" stroke-width="5"/></svg><div><strong>XRP Trading Bot</strong><small>Kalshi 15-Minute Markets</small></div><span class="badge" id="viewBadge">◆ Demo</span></header><div class="card split"><span id="balanceLabel">Virtual cash balance</span><strong id="balance">—</strong></div>
-<section class="screen" id="Control"><div class="heading"><span class="icon" data-icon="target"></span><div><h1>Control</h1><p>Set your trade amount, spending limit,<br> and activate the bot.</p></div></div><div class="grid"><div class="card"><div class="label">◉ Trade Amount</div><div class="sub">Per Trade (USD)</div><div class="step"><span aria-hidden="true">$</span><input id="amount" aria-label="Trade amount in dollars" inputmode="decimal" type="text" value="5.00"></div></div><div class="card"><div class="label" style="color:#A78BFA">▣ Spending Limit</div><div class="sub">Per Session (USD)</div><div class="step"><span aria-hidden="true">$</span><input id="limit" aria-label="Spending limit in dollars" inputmode="decimal" type="text" value="5.00"></div></div></div><div class="card split"><div><div class="label">◷ Next Contract (XRP)</div><p>XRP in 15 Minutes</p></div><div class="center"><small>Time Left</small><div class="clock" id="clock">—:—</div></div></div><div class="card"><h2>Outcome Probabilities</h2><div class="grid"><div class="prob yes">YES<b id="yes">—</b></div><div class="prob no">NO<b id="no">—</b></div></div><p class="muted">Market-implied probabilities</p></div><button class="activate" id="activate">▶ Activate Bot</button><p class="center muted" id="status">Waiting for worker status.</p><p class="center muted" id="workerTasks"></p><div class="card"><div class="row split"><span>Paper session spending</span><strong id="sessionSpent">—</strong></div><button class="activate" id="newSession" disabled>Start New Paper Session</button></div><div class="card" id="comparisonControls">
+<section class="screen" id="Control"><div class="heading"><span class="icon" data-icon="target"></span><div><h1>Control</h1><p>Set your trade amount, spending limit,<br> and activate the bot.</p></div></div><div class="grid"><div class="card"><div class="label">◉ Trade Amount</div><div class="sub">Per Trade (USD)</div><div class="step"><span aria-hidden="true">$</span><input id="amount" aria-label="Trade amount in dollars" inputmode="decimal" type="text" value="5.00"></div></div><div class="card"><div class="label" style="color:#A78BFA">▣ Spending Limit</div><div class="sub">Per Session (USD)</div><div class="step"><span aria-hidden="true">$</span><input id="limit" aria-label="Spending limit in dollars" inputmode="decimal" type="text" value="5.00"></div></div></div><div class="card split"><div><div class="label">◷ Next Contract (XRP)</div><p>XRP in 15 Minutes</p></div><div class="center"><small>Time Left</small><div class="clock" id="clock">—:—</div></div></div><div class="card"><h2>Outcome Probabilities</h2><div class="grid"><div class="prob yes">YES<b id="yes">—</b></div><div class="prob no">NO<b id="no">—</b></div></div><p class="muted">Market-implied probabilities</p></div><button class="activate" id="activate">▶ Activate Bot</button><div class="card session-card" id="sessionCard" data-phase="standby"><div class="session-line"><div class="session-state"><span class="session-dot" aria-hidden="true"></span><strong id="status">Standby</strong></div><div class="session-time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg><span id="sessionTime">–:–</span></div></div><div class="session-track" aria-hidden="true"><span id="sessionProgress"></span></div><div class="session-line session-bottom"><span id="sessionDetail">Engine sleeping</span><span id="sessionMarket">Ready to activate</span></div><p class="muted" id="workerTasks"></p></div><div class="card"><div class="row split"><span>Paper session spending</span><strong id="sessionSpent">—</strong></div><button class="activate" id="newSession" disabled>Start New Paper Session</button></div><div class="card" id="comparisonControls">
  <h2>Every Market comparison</h2>
  <label for="primaryStrategy">Primary paper account view</label>
  <select id="primaryStrategy"><option value="baseline">Baseline</option><option value="every_market">Every Market</option><option value="selective">Selective</option></select>
@@ -50,7 +61,7 @@ input:focus-visible,select:focus-visible{outline:2px solid #A78BFA;outline-offse
   <div><h3>Selective</h3><dl id="selectiveStats"></dl></div>
  </div>
 </div></section>
-<section class="screen" id="Markets" hidden><div class="heading"><span class="icon" data-icon="scale"></span><div><h1>Markets <small>(View Only)</small></h1><p>Live XRP price and Kalshi contract data.</p></div></div><div class="card hero"><h2>XRP Price</h2><div class="price" id="price">—</div><p id="change">Binance XRP/USDT proxy</p></div><div class="card"><h2>XRP Price (Live)</h2><svg class="chart" id="chart" viewBox="0 0 320 165"></svg><p class="muted" id="chartStatus">Waiting for data</p></div><div class="card"><h2>Kalshi 15-Minute Contract (XRP)</h2><div class="row split"><span>XRP Higher in 15 Minutes?</span><strong id="marketQuote">—</strong></div><p id="quoteSource" class="muted">Public market quotes · view only</p></div></section>
+<section class="screen" id="Markets" hidden><div class="heading"><span class="icon" data-icon="scale"></span><div><h1>Markets <small>(View Only)</small></h1><p>Live XRP price and Kalshi contract data.</p></div></div><div class="card hero"><h2>XRP Price</h2><div class="price" id="price">—</div><p id="change">Binance XRP/USDT proxy</p></div><div class="card"><div class="session-line"><h2>XRP Price (Live)</h2><span class="live-dot" id="priceLive" aria-label="Live price feed" hidden></span></div><svg class="chart" id="chart" viewBox="0 0 320 165"></svg><p class="muted" id="chartStatus">Waiting for data</p></div><div class="card"><h2>Kalshi 15-Minute Contract (XRP)</h2><div class="row split"><span>XRP Higher in 15 Minutes?</span><strong id="marketQuote">—</strong></div><p id="quoteSource" class="muted">Public market quotes · view only</p></div></section>
 
 <section class="screen" id="Modes" hidden><div class="heading"><span class="icon" data-icon="layers"></span><div><h1>Modes</h1><p>Choose how the bot trades.</p></div></div><div class="card" id="accountModes"><div class="card mode selected"><h2>♧ Demo Mode <span style="float:right;color:#00CFFF">◉</span></h2><p>Activate the bot to make simulated trades on live Kalshi XRP contracts with virtual cash.</p><p class="muted">Simulated fills use live order book depth, a short delay, and estimated fees.</p><button id="viewDemo" class="activate" type="button" aria-pressed="true">View demo</button></div><div class="card mode real"><h2>▣ Real Mode <span style="float:right;color:#A78BFA">○</span></h2><p>Real-money trading is disabled. Verified owners can view their Kalshi account read-only.</p><p class="muted">Locked</p><p id="kalshiConnection" role="status">Kalshi account check unavailable</p><button id="viewReal" class="activate" type="button" aria-pressed="false">View real balance</button><p id="realBalanceNote" class="muted" hidden></p></div><div class="card"><p>ⓘ Paper trade and session settings can be configured up to $100.</p></div></div></section>
 <section class="screen" id="Balance" hidden>
@@ -116,8 +127,12 @@ function sendControl(fields){
 }
 document.getElementById('activate').onclick=()=>{
  if(!connected||pending||realView)return;
- if(!active&&!(values.amount>=.01&&values.amount<=values.limit&&values.limit<=100)){set('status','Enter valid dollar amounts within the $100 paper ceiling.');return}
- sendControl({active:!active,budget:Math.round(values.amount*100),limit:Math.round(values.limit*100)});
+ const clock=latestPaper?.baseline_clock;
+ const scheduled=['initializing','ready','active'].includes(clock?.phase);
+ if(!scheduled&&!active&&!(values.amount>=.01&&values.amount<=values.limit&&values.limit<=100)){set('status','Enter valid dollar amounts within the $100 paper ceiling.');return}
+ if(scheduled||active){sendControl(scheduled?{action:'stop_session'}:{active:false});return;}
+ sendControl({action:'activate_session',minutes:Number(document.getElementById('comparisonMinutes').value),
+              budget:Math.round(values.amount*100),limit:Math.round(values.limit*100)});
 };
 let spent=0;
 document.getElementById('newSession').onclick=()=>{
@@ -218,12 +233,12 @@ function renderAccountMode(p){
  set('realBalanceNote',!ownerBalance?'Only the signed-in account owner can see this balance.':
      Number.isFinite(kalshiBalance)?'Live Kalshi cash · View only':'Live Kalshi cash balance unavailable.');
  document.getElementById('activate').disabled=realView||!connected||pending;
- document.getElementById('newSession').disabled=realView||!connected||active||pending||!!p?.position||spent===0;
- for(const key of ['amount','limit'])document.getElementById(key).disabled=realView||active||pending;
+ document.getElementById('newSession').disabled=realView||!connected||active||pending||!!p?.position||['initializing','ready'].includes(p?.baseline_clock?.phase)||spent===0;
+ for(const key of ['amount','limit'])document.getElementById(key).disabled=realView||active||pending||['initializing','ready'].includes(p?.baseline_clock?.phase);
  document.getElementById('viewReal').disabled=paperBusy(p);
 }
 function paperBusy(p){
- return !!(p?.active||p?.position||['running','scheduled'].includes(p?.comparison?.status)||
+ return !!(p?.active||p?.position||['initializing','ready'].includes(p?.baseline_clock?.phase)||['initializing','running','scheduled'].includes(p?.comparison?.status)||
    p?.live_trade?.positions?.length);
 }
 function setBalanceView(real){
@@ -469,7 +484,7 @@ function renderComparison(p){
  const minutes=Number(duration.value), markets=minutes/15;
  const amount=document.getElementById('comparisonTrade'), limitField=document.getElementById('comparisonLimit');
  const budget=comparisonCash('comparisonTrade',values.amount), limit=comparisonCash('comparisonLimit',values.limit), required=budget*markets;
- const trial=p?.comparison, running=['running','scheduled'].includes(trial?.status);
+ const trial=p?.comparison, running=['initializing','running','scheduled'].includes(trial?.status);
  const position=trial&&Object.values(trial.accounts).some(account=>account.position);
  const available=p?.comparison_available;
  const money=c=>Number.isFinite(c)?(c<0?'−':'')+'$'+(Math.abs(c)/100).toFixed(2):'—';
@@ -488,7 +503,7 @@ function renderComparison(p){
  limitField.disabled=running;
  stop.hidden=!running;
  stop.disabled=realView||pending;
- set('comparisonStatus',trial?.status==='scheduled'?'Starts at '+new Date(trial.start*1000).toLocaleTimeString()+'.':
+ set('comparisonStatus',trial?.status==='initializing'?'Preparing market data…':trial?.status==='scheduled'?'Starts at '+new Date((trial.clock?.scheduled_start??trial.start)*1000).toLocaleTimeString()+'.':
      trial?.status==='running'?'Paper comparison running.':trial?.status==='stopped'?'Comparison stopped. Open positions are still managed.':'');
  document.getElementById('comparisonResults').hidden=!trial;
  if(!trial)return;
@@ -568,7 +583,8 @@ function renderPaper(p){
   unavailable:'Kalshi read-only check temporarily unavailable'
  };
  set('kalshiConnection',kalshiStatus[p?.kalshi_account_status]??'Kalshi account check unavailable');
- document.getElementById('activate').textContent=active?'■ Deactivate':p?.history?.length?'▶ Trade Again':'▶ Activate Bot';
+ const baselineBusy=['initializing','ready','active'].includes(p?.baseline_clock?.phase);
+ document.getElementById('activate').textContent=(active||baselineBusy)?'■ Deactivate':p?.history?.length?'▶ Trade Again':'▶ Activate Bot';
  const phase=p?.worker?.phase;
  const phases={standby:'Sleeping / Standby',starting:'Starting',loading_history:'Loading Historical Data',connecting:'Connecting',
   analyzing:'Analyzing Markets',active:'Active · simulated trading',managing:'Managing Position',stopping:p?.live_trade?.positions?.length?'Stopping — Managing Open Position':'Stopping',
@@ -628,6 +644,7 @@ function renderPaper(p){
    set('liveDecision',!ownerBalance?'Verified owner sign-in required.':open?'See Balance for account positions.':'Kalshi positions unavailable.');
  }
  if(typeof renderPortfolio==='function')renderPortfolio(p);
+ if(typeof renderCountdown==='function')renderCountdown();
  const lines=h.slice().reverse().map(x=>x.ticker+' · '+x.side+' · '+x.reason+' · Net '+money(x.net));
  set('activity',lines[0]||'No recorded trades.');set('history',lines.join('\n')||'No recorded trades.');
  updateContract(p);
@@ -648,11 +665,54 @@ function syncMarketView(){
  const visible=!document.hidden&&!document.getElementById('Markets').hidden;
  if(visible===marketsRequested)return;
  marketsRequested=visible;
+ setLiveVisibility(visible);
  send('streamlit:setComponentValue',{dataType:'json',value:{id:Date.now()+'-market-'+Math.random(),read:'markets',visible}});
  if(visible)refresh();
 }
 function send(type,extra={}){window.parent.postMessage({isStreamlitMessage:true,type,...extra},'*');}
-window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.type!=='streamlit:render')return;snapshot=e.data.args.snapshot;ownerBalance=e.data.args.can_view_kalshi_balance===true;kalshiBalance=ownerBalance?e.data.args.kalshi_balance_cents:null;kalshiPortfolio=ownerBalance?e.data.args.kalshi_portfolio:null;receiveHistory(e.data.args.history_reply);renderPaper(e.data.args.paper);renderComparison(e.data.args.paper);if(typeof e.data.args.control_error==='string')set('comparisonStatus',e.data.args.control_error);else if(e.data.args.control_error)set('status','Worker did not confirm the request. Check the latest session state before retrying.');refresh();});
+let clockSample=null, clockReceived=0;
+function receiveCountdown(value){
+ if(value?.server_time!==clockSample?.server_time){
+   clockSample=value??null;
+   clockReceived=performance.now();
+ }
+}
+function clockText(seconds){
+ const minutes=Math.floor(seconds/60), tail=String(seconds%60).padStart(2,'0');
+ return minutes>=60?Math.floor(minutes/60)+':'+String(minutes%60).padStart(2,'0')+':'+tail:String(minutes).padStart(2,'0')+':'+tail;
+}
+function renderCountdown(){
+ const sample=clockSample;
+ const age=(performance.now()-clockReceived)/1000;
+ let phase=sample?.phase??'standby';
+ if(!latestPaper&&phase!=='standby'||sample&&age>12)phase='stale';
+ const now=(sample?.server_time??0)+age;
+ let seconds=phase==='active'?Math.max(0,Math.ceil(sample.expires-now)):sample?.remaining??0;
+ if(phase==='active'&&seconds===0)phase='finished';
+ if(phase==='finished'&&sample?.finished_at!=null&&now-sample.finished_at>6)phase='standby';
+ const copy={
+   standby:['Standby','Engine sleeping','Ready to activate'],
+   initializing:['Initializing','Preparing market data…','Timer paused'],
+   ready:['Ready','Waiting for market opening','Timer paused'],
+   active:['Active','Session remaining',Math.min(sample?.markets,Math.max(1,Math.floor((now-sample?.actual_start)/900)+1))+' of '+sample?.markets+' markets'],
+   stopping:['Stopping','New entries disabled','Resolving open position'],
+   stopped:['Standby','Engine sleeping','Ready to activate'],
+   finished:['Finished','Session complete','Ready to activate'],
+   failed:['Unavailable',sample?.failure??'Initialization failed','New entries disabled'],
+   stale:['Unavailable','Worker status is stale','Waiting for worker']
+ };
+ if(!sample&&latestPaper?.live_trade?.positions?.length)phase='stopping';
+ if(!sample&&latestPaper?.active){phase='active';seconds=0;}
+ if(!latestPaper&&!sample)phase='stale';
+ const view=copy[phase]||copy.standby;
+ const showTime=sample&&['initializing','ready','active','finished'].includes(phase);
+ set('status',view[0]);set('sessionDetail',view[1]);set('sessionMarket',sample?view[2]:(phase==='active'?'Legacy session':view[2]));
+ document.getElementById('sessionCard').dataset.phase=phase;
+ set('sessionTime',showTime?clockText(seconds):phase==='stopping'?'00:00':'–:–');
+ document.getElementById('sessionProgress').style.width=showTime&&sample.duration?Math.min(100,100*seconds/sample.duration)+'%':'0%';
+}
+setInterval(renderCountdown,500);
+window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.type!=='streamlit:render')return;snapshot=e.data.args.snapshot;receiveCountdown(e.data.args.paper?.countdown);ownerBalance=e.data.args.can_view_kalshi_balance===true;kalshiBalance=ownerBalance?e.data.args.kalshi_balance_cents:null;kalshiPortfolio=ownerBalance?e.data.args.kalshi_portfolio:null;receiveHistory(e.data.args.history_reply);renderPaper(e.data.args.paper);renderComparison(e.data.args.paper);if(typeof e.data.args.control_error==='string')set('comparisonStatus',e.data.args.control_error);else if(e.data.args.control_error)set('status','Worker did not confirm the request. Check the latest session state before retrying.');refresh();});
 async function getKalshi(){if(!snapshot||!Array.isArray(snapshot.markets)||Date.now()-snapshot.fetched_at>30000)throw Error('Stale or unavailable server feed');return snapshot;}
 function applyInstallMetadata(){
  try{
@@ -683,7 +743,7 @@ function binanceCloses(candles, now){
  if(!Number.isFinite(lastOpen)||now<lastOpen||now-lastOpen>=60000)throw Error('Price feed stale');
  return closes;
 }
-let lastPriceFetch=0;
+
 async function refresh(){
  if(refreshing||document.hidden)return;
  if(document.getElementById('Markets').hidden){
@@ -694,5 +754,147 @@ async function refresh(){
   }else{end=0;set('clock','—:—');set('yes','—');set('no','—');}
   return;
  }
- refreshing=true;try{const data=await getKalshi();const now=Date.now();const m=data.markets.filter(m=>Date.parse(m.open_time)<=now&&Date.parse(m.close_time)>now).sort((a,b)=>Date.parse(a.close_time)-Date.parse(b.close_time))[0];if(!m)throw Error();const nextEnd=Date.parse(m.close_time);if(nextEnd!==end){end=nextEnd;expiryRequested=false;lastSecond=null;}tick();const ask=m.yes_ask_dollars??(m.yes_ask==null?null:Number(m.yes_ask)/100),bid=m.yes_bid_dollars??(m.yes_bid==null?null:Number(m.yes_bid)/100);const a=Number(ask),b=Number(bid);if(ask==null||bid==null||!Number.isFinite(a)||!Number.isFinite(b)||b<0||a>1||b>a)throw Error();const p=(a+b)*50;set('yes',p.toFixed(1)+'%');set('no',(100-p).toFixed(1)+'%');set('marketQuote','YES '+p.toFixed(1)+'%');set('quoteSource',Date.now()-data.fetched_at>6000?'Cached public quote':'Live public quote');}catch{if(!end)set('clock','—:—');set('yes','—');set('no','—');set('marketQuote',snapshot?.fetched_at&&Date.now()-snapshot.fetched_at>30000?'Stale':'Unavailable');set('quoteSource','Public market data · view only')}if(Date.now()-lastPriceFetch<10000){refreshing=false;return;}lastPriceFetch=Date.now();try{const r=await fetch('https://data-api.binance.vision/api/v3/klines?symbol=XRPUSDT&interval=1m&limit=16',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error();const data=await r.json();const v=binanceCloses(data,Date.now());set('price','$'+v.at(-1).toFixed(4));set('change',((v.at(-1)/v.at(-2)-1)*100).toFixed(2)+'% (1m candle change)');const lo=Math.min(...v),hi=Math.max(...v),range=Math.max(hi-lo,.00001);const pts=v.map((x,i)=>[8+i*304/(v.length-1),145-(x-lo)/range*125].join(',')).join(' ');document.getElementById('chart').innerHTML='<defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#00CFFF" stop-opacity=".5"/><stop offset="1" stop-color="#00CFFF" stop-opacity="0"/></linearGradient></defs><polygon points="8,155 '+pts+' 312,155" fill="url(#g)"/><polyline points="'+pts+'" fill="none" stroke="#00CFFF" stroke-width="2.5"/>';set('chartStatus','Binance XRP/USDT • 1-minute candles')}catch(error){set('price','—');set('change',error.message==='Price feed stale'?'Price feed stale':'Price feed unavailable');document.getElementById('chart').innerHTML='';set('chartStatus','Feed unavailable')}finally{refreshing=false;}}refresh();setInterval(refresh,5000);setInterval(()=>{if(watched)renderContract()},1000);
+ refreshing=true;try{const data=await getKalshi();const now=Date.now();const m=data.markets.filter(m=>Date.parse(m.open_time)<=now&&Date.parse(m.close_time)>now).sort((a,b)=>Date.parse(a.close_time)-Date.parse(b.close_time))[0];if(!m)throw Error();const nextEnd=Date.parse(m.close_time);if(nextEnd!==end){end=nextEnd;expiryRequested=false;lastSecond=null;}tick();const ask=m.yes_ask_dollars??(m.yes_ask==null?null:Number(m.yes_ask)/100),bid=m.yes_bid_dollars??(m.yes_bid==null?null:Number(m.yes_bid)/100);const a=Number(ask),b=Number(bid);if(ask==null||bid==null||!Number.isFinite(a)||!Number.isFinite(b)||b<0||a>1||b>a)throw Error();const p=(a+b)*50;set('yes',p.toFixed(1)+'%');set('no',(100-p).toFixed(1)+'%');set('marketQuote','YES '+p.toFixed(1)+'%');set('quoteSource',Date.now()-data.fetched_at>6000?'Cached public quote':'Live public quote');}catch{if(!end)set('clock','—:—');set('yes','—');set('no','—');set('marketQuote',snapshot?.fetched_at&&Date.now()-snapshot.fetched_at>30000?'Stale':'Unavailable');set('quoteSource','Public market data · view only')}refreshing=false;
+}
+refresh();setInterval(refresh,5000);setInterval(()=>{if(watched)renderContract()},1000);
+const PRICE_WINDOW=60000,PRICE_FRESH=12000;
+let liveVisible=false, priceSocket=null, pricePoll=null, priceRetry=null, priceDraw=null, priceAbort=null;
+let prices=[], priceFailures=0, lastFallback=0, lastMinuteRead=0, priceConnected=false, priceOpened=0, priceUnavailable=false;
+function pricePoint(raw, receipt=Date.now(), transport='stream'){
+ const value=Number(raw.p), source=Number(raw.T), trade=Number(raw.a);
+ if((raw.s&&raw.s!=='XRPUSDT')||!Number.isFinite(value)||value<=0||!Number.isSafeInteger(source)||
+    source>receipt||receipt-source>PRICE_FRESH||!Number.isSafeInteger(trade))return null;
+ return {value,source,receipt,trade,transport};
+}
+function collectPrice(point){
+ const last=prices.at(-1);
+ if(!point||last&&(point.source<last.source||point.trade<=last.trade))return false;
+ prices.push(point);
+ while(prices.length>300||prices[0].source<point.source-PRICE_WINDOW)prices.shift();
+ schedulePriceDraw();
+ return true;
+}
+function schedulePriceDraw(){
+ if(!liveVisible||priceDraw!==null)return;
+ priceDraw=requestAnimationFrame(()=>{priceDraw=null;paintPrice();});
+}
+function paintPrice(){
+ const last=prices.at(-1), now=Date.now();
+ const current=last&&now-last.source<=PRICE_FRESH;
+ const live=!!(current&&priceConnected&&last.transport==='stream');
+ document.getElementById('priceLive').hidden=!live;
+ set('chartStatus',live?'Binance XRP/USDT · Live price':current&&last.transport==='rest'?'Binance XRP/USDT · Recent trade (REST)':
+    last?(priceConnected?'Binance XRP/USDT · Stale':priceUnavailable?'Binance XRP/USDT · Unavailable':'Binance XRP/USDT · Reconnecting')+
+      ' · Last update '+new Date(last.source).toLocaleTimeString():priceUnavailable?'Binance XRP/USDT · Unavailable':
+      priceFailures?'Binance XRP/USDT · Reconnecting':'Binance XRP/USDT · Connecting');
+ if(!last)return;
+ set('price','$'+last.value.toFixed(4));
+ const svg=document.getElementById('chart');
+ if(svg.dataset.drawn===String(last.trade)+'/'+live)return;
+ svg.dataset.drawn=String(last.trade)+'/'+live;
+ const ys=prices.map(point=>point.value), center=(Math.max(...ys)+Math.min(...ys))/2;
+ const span=Math.max(Math.max(...ys)-Math.min(...ys),center*.0015)*1.2;
+ const ypos=value=>75-(value-center)/span*100, x=point=>243-(last.source-point.source)/PRICE_WINDOW*202;
+ const path=prices.map(point=>x(point).toFixed(1)+','+ypos(point.value).toFixed(1)).join(' ');
+ const guide=[30,75,120].map(y=>'<path d="M41 '+y+'H243" stroke="#303044" stroke-dasharray="3 4"/>'+
+    '<text x="0" y="'+(y+3)+'" fill="#A9A2BA" font-size="9">'+(center+(75-y)*span/100).toFixed(4)+'</text>').join('');
+ const y=ypos(last.value);
+ const fixed=svg.querySelector('#marketHead');
+ const previousY=fixed?.dataset.y;
+ svg.innerHTML='<defs><linearGradient id="priceArea" x2="0" y2="1"><stop stop-color="#00CFFF" stop-opacity=".19"/><stop offset="1" stop-color="#00CFFF" stop-opacity=".01"/></linearGradient></defs>'+
+   guide+'<polygon points="'+x(prices[0])+',137 '+path+' 243,137" fill="url(#priceArea)"/>'+
+   '<polyline points="'+path+'" fill="none" stroke="#00CFFF" stroke-width="1.6"/>'+
+   '<path d="M41 '+y+'H243" stroke="#00CFFF" opacity=".55" stroke-dasharray="3 4"/>'+
+   '<text x="41" y="155" fill="#A9A2BA" font-size="9">−60s</text><text x="220" y="155" fill="#A9A2BA" font-size="9">Latest</text>'+
+   '<g id="marketHead" class="price-head" data-y="'+y+'" style="transform:translateY('+ (previousY??y) +'px)">'+
+   (live?'<circle class="price-halo" cx="243" r="9" fill="#00CFFF" opacity=".25"/>':'')+
+   '<circle cx="243" r="6" fill="#00CFFF" opacity=".27"/><circle cx="243" r="3.5" fill="#00CFFF" stroke="#D0C5E5" stroke-width=".8"/>'+
+   '<rect x="253" y="-9" width="64" height="18" rx="4" fill="#00CFFF"/><text x="285" y="3.5" text-anchor="middle" fill="#0B0C12" font-size="10" font-weight="700">$'+last.value.toFixed(4)+'</text></g>';
+ const head=svg.querySelector('#marketHead');
+ if(previousY!=null){head.getBoundingClientRect();head.style.transform='translateY('+y+'px)';}
+}
+function openPrices(){
+ if(!liveVisible||priceSocket)return;
+ priceOpened=Date.now();
+ try{priceSocket=new WebSocket('wss://data-stream.binance.vision/ws/xrpusdt@aggTrade');}
+ catch{retryPrices();return;}
+ const socket=priceSocket;
+ socket.onopen=()=>{if(priceSocket===socket){priceConnected=true;priceOpened=Date.now();}};
+ socket.onmessage=event=>{
+   if(!liveVisible||priceSocket!==socket)return;
+   try{if(collectPrice(pricePoint(JSON.parse(event.data)))){priceFailures=0;priceUnavailable=false;}}catch{}
+ };
+ socket.onerror=()=>socket.close();
+ socket.onclose=()=>{
+   if(priceSocket!==socket)return;
+   priceSocket=null;priceConnected=false;
+   if(liveVisible){retryPrices();paintPrice();}
+ };
+}
+function retryPrices(){
+ if(!liveVisible||priceRetry!==null)return;
+ priceFailures++;
+ priceRetry=setTimeout(()=>{priceRetry=null;openPrices();},Math.min(30000,1000*2**Math.min(priceFailures-1,5)));
+}
+async function readPublicPrice(path, abort){
+ const request=new AbortController();
+ const cancel=()=>request.abort();
+ if(abort.signal.aborted)cancel();
+ abort.signal.addEventListener('abort',cancel,{once:true});
+ const timeout=setTimeout(cancel,8000);
+ try{
+   const response=await fetch('https://data-api.binance.vision/api/v3/'+path,{cache:'no-store',signal:request.signal});
+   if(!response.ok)throw Error('Price feed unavailable');
+   return await response.json();
+ }finally{
+   clearTimeout(timeout);
+   abort.signal.removeEventListener('abort',cancel);
+ }
+}
+async function maintainPrices(){
+ if(!liveVisible)return;
+ const now=Date.now(), last=prices.at(-1), abort=priceAbort;
+ paintPrice();
+ if(priceSocket&&now-priceOpened>15000&&(!last||last.transport!=='stream'||now-last.receipt>15000))priceSocket.close();
+ if(!priceConnected&&now-lastFallback>=10000&&now-priceOpened>=3000){
+   lastFallback=now;
+   try{
+     const data=await readPublicPrice('aggTrades?symbol=XRPUSDT&limit=1',abort);
+     if(liveVisible&&priceAbort===abort&&Array.isArray(data))collectPrice(pricePoint(data[0]||{},Date.now(),'rest'));
+   }catch{if(liveVisible&&priceAbort===abort)priceUnavailable=true;}
+ }
+ if(!liveVisible||priceAbort!==abort||now-lastMinuteRead<60000)return;
+ lastMinuteRead=now;
+ try{
+   const data=await readPublicPrice('klines?symbol=XRPUSDT&interval=1m&limit=3',abort);
+   const completed=data.filter(c=>c[0]+60000<=Date.now()).slice(-2);
+   if(completed.length!==2||completed[1][0]-completed[0][0]!==60000||
+      Date.now()-(completed[1][0]+60000)>=120000)throw Error('Stale candle');
+   const [before,after]=completed.map(c=>Number(c[4]));
+   if(!Number.isFinite(before)||!Number.isFinite(after)||before<=0||after<=0)throw Error('Invalid candle');
+   if(liveVisible&&priceAbort===abort)set('change',((after/before-1)*100).toFixed(2)+'% (completed 1m candle change)');
+ }catch{if(liveVisible&&priceAbort===abort)set('change','Completed 1m candle change unavailable');}
+}
+function setLiveVisibility(visible){
+ if(liveVisible===visible)return;
+ liveVisible=visible;
+ if(visible){
+   priceAbort=new AbortController();
+   openPrices();paintPrice();maintainPrices();
+   pricePoll=setInterval(maintainPrices,1000);
+ }else{
+   clearInterval(pricePoll);clearTimeout(priceRetry);
+   if(priceDraw!==null)cancelAnimationFrame(priceDraw);
+   pricePoll=priceRetry=priceDraw=null;
+   const socket=priceSocket;priceSocket=null;
+   if(socket)socket.close();
+   priceAbort?.abort();priceAbort=null;
+   priceConnected=false;priceFailures=0;priceUnavailable=false;lastFallback=lastMinuteRead=0;
+   prices=[];
+   const svg=document.getElementById('chart');svg.replaceChildren();delete svg.dataset.drawn;
+   set('price','—');set('change','Waiting for completed candles');document.getElementById('priceLive').hidden=true;
+ }
+}
+window.addEventListener('pagehide',()=>{setLiveVisibility(false);marketsRequested=null;});
+window.addEventListener('pageshow',syncMarketView);
 </script></body></html>

@@ -9,6 +9,7 @@ from demo_execution import guarded_execution, paired_execution
 from demo_live import live_probabilities
 from demo_market import apply_settlement, apply_snapshot, timestamp
 from demo_store import engine_data, restore, save_json
+from session_clock import advance, authorize, status as clock_status
 from portfolio import compact_trade, remember_chart, remember_equity
 
 MARKET_SECONDS = 900
@@ -52,7 +53,7 @@ class PaperExperiment:
             )
         return markets
 
-    def start(self, minutes, budget, limit, now=None):
+    def start(self, minutes, budget, limit, now=None, *, defer=False):
         now = time.time() if now is None else now
         if self.pending_or_running(now) or any(a.position for a in self.accounts.values()):
             raise ValueError("Stop the comparison and wait for both positions to close first.")
@@ -65,6 +66,8 @@ class PaperExperiment:
                             history_start={n: len(a.history) for n, a in self.accounts.items()},
                             slots={n: [] for n in STRATEGIES}, observed_slots=[],
                             decisions={n: {} for n in STRATEGIES})
+        if defer:
+            self.session["window"] = authorize(minutes, now)
         for account in self.accounts.values():
             account.ledger.spent = 0
             account.session_id = str(start)
@@ -77,7 +80,29 @@ class PaperExperiment:
             raise
 
     def pending_or_running(self, now):
-        return bool(self.session and self.session["stopped_at"] is None and now < self.session["end"])
+        if not self.session or self.session["stopped_at"] is not None:
+            return False
+        window=self.session.get("window")
+        if window and window["phase"] != "active":
+            return window["phase"] in ("initializing","ready")
+        return now < self.session["end"]
+
+    def advance_window(self, now, **inputs):
+        if not self.session or self.session["stopped_at"] is not None or "window" not in self.session:
+            return
+        current=self.session["window"]
+        updated=advance(current,now,**inputs)
+        if updated is current:
+            return
+        previous=self.session
+        self.session=dict(previous,window=updated)
+        if updated["phase"]=="active":
+            self.session.update(start=updated["start"],end=updated["end"])
+        try:
+            self.persist()
+        except OSError:
+            self.session=previous
+            raise
 
     def stop(self, now=None):
         if not self.session:
@@ -100,7 +125,8 @@ class PaperExperiment:
         if not self.session or not (self.pending_or_running(now) or any(a.position for a in self.accounts.values())):
             return
         session = self.session
-        eligible_now = self.pending_or_running(now) and session["start"] <= now
+        window=session.get("window")
+        eligible_now = (not window or window["phase"]=="active") and self.pending_or_running(now) and session["start"] <= now
         settled = {}
         for account in self.accounts.values():
             remember_chart(account, snapshot, now)
@@ -201,12 +227,21 @@ class PaperExperiment:
             return None
         s = self.session
         cutoff = min(now, s["end"], s["stopped_at"] if s["stopped_at"] is not None else s["end"])
-        elapsed = max(0, int((cutoff - s["start"]) // MARKET_SECONDS))
+        window=s.get("window")
+        elapsed = 0 if window and window["start"] is None else max(0, int((cutoff - s["start"]) // MARKET_SECONDS))
         status = ("stopped" if s["stopped_at"] is not None else "complete" if now >= s["end"]
                   else "scheduled" if now < s["start"] else "running")
         report = dict(status=status, start=s["start"], end=s["end"], markets=s["markets"],
                       remaining_seconds=max(0, int(s["end"] - max(now, s["start"]))) if self.pending_or_running(now) else 0,
                       accounts={}, observed=len(s["observed_slots"]), signal=self.signal if status == "running" else None)
+        if window:
+            view=clock_status(dict(window,phase="stopped") if s["stopped_at"] is not None else window,now,
+                        any(a.position for a in self.accounts.values()))
+            report["clock"]=view
+            report.update(start=window["start"],end=window["end"])
+            report["remaining_seconds"]=view["remaining"]
+            report["status"]={"initializing":"initializing","ready":"scheduled","active":"running",
+                              "finished":"complete","stopping":"stopped","failed":"failed","stopped":"stopped"}[view["phase"]]
         for name, engine in self.accounts.items():
             trades = engine.history[s["history_start"][name]:]
             net = sum(trade["net"] for trade in trades)

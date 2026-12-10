@@ -26,6 +26,7 @@ def run_paper(service, history_provider):
         try:
             now=time.time()
             with service.lock:
+                service.advance_windows(now)
                 entries = service.wants_entries()
                 positions = service.has_positions()
                 service.wake.clear()
@@ -74,6 +75,7 @@ def run_paper(service, history_provider):
             depth = {ticker: entry for ticker, entry in depth.items() if ticker in open_tickers}
             snapshot["paper_depth"] = depth
             with service.lock:
+                service.advance_windows(now,model_ready=bool(last_fit),snapshot=snapshot)
                 e=service.engine
                 interested = service.wants_entries()
                 service.set_phase("analyzing" if interested else "stopping")
@@ -81,7 +83,12 @@ def run_paper(service, history_provider):
                 if e.position and now >= e.position.get("market_closes_at", 0):
                     ticker=e.position["ticker"]
                     apply_settlement(e,settlement_market(ticker),now)
-                run_cycle(e,model,snapshot,service.budget,service.limit,execution=guarded_execution(simulate_fill, service.stop_baseline))
+                baseline = (e.service_config or {}).get("window")
+                usable = snapshot
+                if baseline and e.active and not e.position:
+                    usable = dict(snapshot,kalshi_markets=[m for m in snapshot.get("kalshi_markets",[])
+                                 if baseline["start"] <= timestamp(m["open_time"]) < baseline["end"]])
+                run_cycle(e,model,usable,service.budget,service.limit,execution=guarded_execution(simulate_fill, service.stop_baseline))
                 remember_equity(e, snapshot, time.time())
                 save(e,service.path)
                 service.snapshot = snapshot
@@ -97,6 +104,8 @@ def run_paper(service, history_provider):
                     e.ledger.release_outstanding()
                     if e.service_config:
                         e.service_config["active"] = False
+                        if baseline:
+                            baseline.update(phase="finished",finished_at=now)
                     save(e, service.path)
                 trial = service.experiment
                 if trial.pending_or_running(now) and all(
@@ -130,6 +139,9 @@ def run_paper(service, history_provider):
                 service.engine.active=False
                 if service.engine.service_config:
                     service.engine.service_config["active"] = False
+                    window=service.engine.service_config.get("window")
+                    if window:
+                        window.update(phase="failed",failure="Paper worker stopped after an error")
                     try:
                         save(service.engine, service.path)
                     except OSError:

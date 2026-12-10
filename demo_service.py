@@ -11,6 +11,7 @@ from demo_fees import estimated_fee_cents
 from demo_market import cents, timestamp
 from demo_store import load, save
 from paper_experiment import PaperExperiment
+from session_clock import advance, authorize, status
 from portfolio import compact_trade, paper_portfolio, live_trade
 from paper_history import ACTIVITIES, FILTERS, LABELS, PaperHistory, real_page
 
@@ -52,7 +53,38 @@ class PaperService:
         return any(account.position for account in self.paper_accounts().values())
 
     def wants_entries(self):
-        return self.engine.active or self.experiment.pending_or_running(time.time())
+        window=(self.engine.service_config or {}).get("window")
+        return (self.engine.active or bool(window and window["phase"] in ("initializing","ready"))
+                or self.experiment.pending_or_running(time.time()))
+
+    def advance_windows(self, now, **inputs):
+        self.experiment.advance_window(now,**inputs)
+        config=self.engine.service_config or {}
+        window=config.get("window")
+        if not window:
+            return
+        updated=advance(window,now,**inputs)
+        if updated is not window:
+            previous=self.engine.active
+            self.engine.active=updated["phase"]=="active"
+            self.engine.service_config=dict(config,active=self.engine.active,window=updated)
+            try:
+                save(self.engine,self.path)
+            except OSError:
+                self.engine.active=previous
+                self.engine.service_config=config
+                raise
+
+    def countdown(self, now):
+        window=(self.engine.service_config or {}).get("window")
+        baseline=status(window,now,bool(self.engine.position))
+        comparison=self.experiment.report(now,compact=True)
+        paired=comparison.get("clock") if comparison else None
+        if baseline and baseline["phase"] in ("initializing","ready","active","stopping"):
+            return baseline
+        if paired and paired["phase"] in ("initializing","ready","active","stopping"):
+            return paired
+        return baseline or paired
 
     def wake_engine(self):
         self.set_phase("starting")
@@ -90,7 +122,7 @@ class PaperService:
             return dict(realized_pnl=realized, unrealized_pnl=unrealized, position_bid=bid,
                         cash=e.ledger.available,spent=e.ledger.spent,active=e.active,
                         position=compact_trade(position) if position else None,history=[compact_trade(row) for row in e.history[-3:]], trade_count=count, wins=wins,budget=self.budget,
-                        limit=self.limit,worker={"phase": self.phase, "since": self.phase_at,
+                        limit=self.limit,baseline_clock=status((e.service_config or {}).get("window"),time.time(),bool(e.position)),countdown=self.countdown(time.time()),worker={"phase": self.phase, "since": self.phase_at,
                             "monitoring": self.phase in ("analyzing","active","managing","stopping","settlement"),
                             "predictions": self.phase in ("analyzing","active") and self.wants_entries(),
                             "execution": self.phase in ("active","managing","stopping"),
@@ -179,11 +211,11 @@ class PaperService:
         action = body.get("action")
         if action == "stop_comparison":
             self.stop_comparison.set()
-        elif not action and body.get("active") is False:
+        elif action == "stop_session" or not action and body.get("active") is False:
             self.stop_baseline.set()
         with self.lock:
             if action == "start_comparison":
-                self.experiment.start(body.get("minutes"), body.get("budget"), body.get("limit"))
+                self.experiment.start(body.get("minutes"), body.get("budget"), body.get("limit"), defer=True)
                 self.stop_comparison.clear()
                 self.wake_engine()
                 return self.state()
@@ -192,8 +224,12 @@ class PaperService:
                 self.set_phase("stopping")
                 self.wake.set()
                 return self.state()
+            if action in ("activate_session", "stop_session"):
+                return self.control_session(body, action)
+            window=(self.engine.service_config or {}).get("window")
             if body.get("action") == "new_session":
-                if self.engine.active or self.engine.position is not None:
+                if (self.engine.active or self.engine.position is not None or
+                        window and window["phase"] in ("initializing","ready","active")):
                     raise ValueError("Stop the bot and wait for any open position to close")
                 ledger = self.engine.ledger
                 if type(body.get("spent")) is not int or body["spent"] != ledger.spent:
@@ -210,6 +246,11 @@ class PaperService:
                     raise
                 return self.state()
             active=body.get("active")
+            if window and window["phase"] in ("initializing","ready","active"):
+                if active is False:
+                    return self.control_session(body,"stop_session")
+                if active is True:
+                    raise ValueError("Baseline session already exists")
             if type(active) is not bool:
                 raise ValueError("Invalid activation")
             if not active and not self.engine.active and not self.engine.ledger.reservations:
@@ -242,6 +283,45 @@ class PaperService:
                 self.set_phase("stopping")
                 self.wake.set()
             return self.state()
+
+    def control_session(self, body, action):
+        old=self.engine.service_config
+        phase=(old or {}).get("window", {}).get("phase")
+        previous_active=self.engine.active
+        if action=="activate_session":
+            if previous_active or phase in ("initializing","ready","active") or self.engine.position:
+                raise ValueError("Baseline session or position already exists")
+            window=authorize(body.get("minutes"),time.time())
+            budget,limit=body.get("budget"),body.get("limit")
+            ledger=self.engine.ledger
+            if (type(budget) is not int or type(limit) is not int or not 0<budget<=limit<=10000 or
+                    min(budget,limit-ledger.spent-ledger.reserved,ledger.available)<2):
+                raise ValueError("Check paper trade amount, spending limit and available cash")
+            new=dict(active=False,budget=budget,limit=limit,window=window)
+            reserved=None
+        else:
+            if not old or phase not in ("initializing","ready","active"):
+                return self.state()
+            new=dict(old,active=False,window=dict(old["window"],phase="stopped"))
+            reserved=self.engine.ledger.release_outstanding()
+        self.engine.active=False
+        self.engine.service_config=new
+        try:
+            save(self.engine,self.path)
+        except OSError:
+            self.engine.active=previous_active
+            self.engine.service_config=old
+            if reserved is not None:
+                self.engine.ledger.restore_reservations(reserved)
+            raise
+        self.budget,self.limit=new["budget"],new["limit"]
+        if action=="activate_session":
+            self.stop_baseline.clear()
+            self.wake_engine()
+        else:
+            self.set_phase("stopping")
+            self.wake.set()
+        return self.state()
 
     def server(self,port):
         service=self
@@ -289,7 +369,7 @@ class PaperService:
                     body=json.loads(self.rfile.read(n))
                     if not isinstance(body,dict):
                         raise ValueError("Invalid body")
-                    if body.get("action") in ("start_comparison", "stop_comparison"):
+                    if body.get("action") in ("start_comparison", "stop_comparison", "activate_session", "stop_session"):
                         try:
                             return self.respond(200, service.control(body))
                         except ValueError as exc:

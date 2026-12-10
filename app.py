@@ -39,7 +39,7 @@ def paper_request(method, path, body=None):
         if not url.startswith("https://"):
             return None
         response=requests.request(method,url+path,headers={"Authorization":"Bearer "+token},json=body,timeout=5,allow_redirects=False)
-        if response.status_code == 400 and path == "/control" and body.get("action") in ("start_comparison", "stop_comparison"):
+        if response.status_code == 400 and path == "/control" and body.get("action") in ("start_comparison", "stop_comparison", "activate_session", "stop_session"):
             return response.json()
         response.raise_for_status()
         return response.json() if response.status_code == 200 else None
