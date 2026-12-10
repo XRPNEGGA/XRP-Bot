@@ -1,6 +1,1 @@
-
-streamlit>=1.45.0
-Authlib>=1.3.2
-requests
-cryptography
-plotly
+-r prospective/requirements.txt
