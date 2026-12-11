@@ -48,7 +48,7 @@ main{flex:1 1 0;min-height:0;height:auto;width:100%;padding-bottom:20px}
  <label for="primaryStrategy">Primary paper account view</label>
  <select id="primaryStrategy"><option value="baseline">Baseline</option><option value="every_market">Every Market</option><option value="selective">Selective</option></select>
  <p class="muted">Runs Every Market and Selective on separate paper accounts with the amounts above. Starts at the next full 15-minute window.</p>
- <label for="comparisonTrade">Comparison trade amount (USD)</label><input id="comparisonTrade" type="number" inputmode="decimal" min="0.01" max="100" step="0.01" placeholder="Use Bot Control amount"><label for="comparisonLimit">Comparison session limit (USD)</label><input id="comparisonLimit" type="number" inputmode="decimal" min="0.01" max="100" step="0.01" placeholder="Use Bot Control limit"><p class="muted">Uses the session duration selected above.</p>
+ <label for="comparisonTrade">Comparison trade amount (USD)</label><input id="comparisonTrade" type="text" inputmode="numeric" placeholder="Use Bot Control amount"><label for="comparisonLimit">Comparison session limit (USD)</label><input id="comparisonLimit" type="text" inputmode="numeric" placeholder="Use Bot Control limit"><p class="muted">Uses the session duration selected above.</p>
  <p id="comparisonPlan" role="status"></p>
  <button id="startComparison" class="activate" type="button" disabled>Start paper comparison</button>
  <button id="stopComparison" type="button" hidden>Stop new entries</button>
@@ -119,12 +119,34 @@ showPage([...nav.children].some(b=>b.dataset.page===preferredPage)?preferredPage
 
 let values={amount:5,limit:5},active=false,connected=false,pending=false;
 function dollarCents(input){
- const raw=input.value.trim().replace(',','.');
- return /^\d+(?:\.\d{0,2})?$/.test(raw)?Math.round(Number(raw)*100):null;
+ const raw=input.value.trim().replace(/,/g,'');
+ if(!/^\d+(?:\.\d{0,2})?$/.test(raw))return null;
+ const cents=Math.round(Number(raw)*100);
+ return Number.isSafeInteger(cents)?cents:null;
+}
+function formatCurrencyCents(cents){
+ return (cents/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+}
+function bindCurrencyInput(field,changed,optional=false){
+ field.inputMode='numeric';
+ field.addEventListener('beforeinput',event=>{
+  if(event.inputType!=='deleteContentBackward'||field.selectionStart!==field.selectionEnd)return;
+  event.preventDefault();
+  const cents=dollarCents(field)??0;
+  field.value=formatCurrencyCents(Math.floor(cents/10));
+  field.setSelectionRange(field.value.length,field.value.length);
+  changed();
+ });
+ field.oninput=()=>{
+  const digits=field.value.replace(/\D/g,'').replace(/^0+(?=\d)/,'').slice(0,12);
+  field.value=optional&&!digits?'':formatCurrencyCents(Number(digits||0));
+  field.setSelectionRange(field.value.length,field.value.length);
+  changed();
+ };
 }
 for(const key of ['amount','limit']){
  const field=document.getElementById(key);
- field.oninput=()=>{values[key]=(dollarCents(field)??NaN)/100;renderComparison(latestPaper);};
+ bindCurrencyInput(field,()=>{values[key]=(dollarCents(field)??NaN)/100;renderComparison(latestPaper);});
 }
 document.getElementById('activate').disabled=true;
 function sendControl(fields){
@@ -565,8 +587,8 @@ function comparisonCash(id, fallback){
  const cents=Number(value)*100;
  return Math.abs(cents-Math.round(cents))<1e-7?Math.round(cents):NaN;
 }
-document.getElementById('comparisonLimit').oninput=()=>renderComparison(latestPaper);
-document.getElementById('comparisonTrade').oninput=()=>renderComparison(latestPaper);
+bindCurrencyInput(document.getElementById('comparisonLimit'),()=>renderComparison(latestPaper),true);
+bindCurrencyInput(document.getElementById('comparisonTrade'),()=>renderComparison(latestPaper),true);
 document.getElementById('comparisonMinutes').oninput=()=>{renderComparison(latestPaper);renderCountdown();};
 document.getElementById('startComparison').onclick=()=>{
  if(document.getElementById('startComparison').disabled)return;
@@ -616,7 +638,7 @@ function renderPaper(p){
  const money=c=>Number.isFinite(c)?'$'+(c/100).toFixed(2):'—';
  renderAccountMode(p);
  set('sessionSpent',money(p?.spent));
- if(active){values={amount:p.budget/100,limit:p.limit/100};for(const key of ['amount','limit'])document.getElementById(key).value=values[key].toFixed(2);}
+ if(active){values={amount:p.budget/100,limit:p.limit/100};for(const key of ['amount','limit'])document.getElementById(key).value=formatCurrencyCents(Math.round(values[key]*100));}
  const h=p?.history||[],pos=p?.position;
  const signed=c=>Number.isFinite(c)?(c<0?'−':c>0?'+':'')+money(Math.abs(c)):'—';
  const total=pos&&!Number.isFinite(p.unrealized_pnl)?null:p?.realized_pnl+(p?.unrealized_pnl??0);
