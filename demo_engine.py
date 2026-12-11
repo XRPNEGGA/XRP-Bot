@@ -72,7 +72,7 @@ class DemoEngine:
         self.position.update(lower_confidence=bool(lower_confidence), entry_observed_at=observed_at,
                              requested_amount=budget, session_id=self.session_id, predicted_yes=probability,
                              predicted_probability=probability if side == "YES" else 1-probability,
-                             entry_reason="standard_signal")
+                             entry_reason="standard_signal", signal_quote_cents=quotes[side][1])
         if audit is not None:
             self.position.update(predicted_yes=probability, predicted_probability=probability if side == "YES" else 1-probability,
                                  entry_reason=audit["reason"], expected_net_cents=choice[0],
@@ -123,6 +123,7 @@ class DemoEngine:
         if self.position is None or self.position["ticker"] != ticker or result not in ("YES","NO"):
             return
         self.close(100*self.position["quantity"] if result == self.position["side"] else 0,0,"settlement", observed_at)
+        self.history[-1]["settlement_outcome"] = result
 
 
 def comparison_entry(ticker, probability, quotes, budget, age, remaining, execution, allow_fallback, audit):

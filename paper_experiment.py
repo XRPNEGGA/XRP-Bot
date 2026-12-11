@@ -11,6 +11,7 @@ from demo_market import apply_settlement, apply_snapshot, timestamp
 from demo_store import engine_data, restore, save_json
 from session_clock import advance, authorize, fresh_snapshot, validate_duration, status as clock_status
 from portfolio import compact_trade, remember_chart, remember_equity
+from paper_session_report import new_audit, observe, session_report
 
 MARKET_SECONDS = 900
 PAPER_CEILING = 10000
@@ -63,6 +64,7 @@ class PaperExperiment:
         self.session = dict(start=start, end=start + minutes * 60, markets=markets,
                             budget=budget, limit=limit, stopped_at=None,
                             history_start={n: len(a.history) for n, a in self.accounts.items()},
+                            audits={n: new_audit(a) for n, a in self.accounts.items()},
                             slots={n: [] for n in STRATEGIES}, observed_slots=[],
                             decisions={n: {} for n in STRATEGIES})
         authorization = authorize(minutes, now)
@@ -219,9 +221,21 @@ class PaperExperiment:
                     slot_audit["last_reason"] = reason
                     reasons = slot_audit["reasons"]
                     reasons[reason] = reasons.get(reason, 0) + 1
-        for account in self.accounts.values():
+        for name, account in self.accounts.items():
             remember_equity(account, snapshot, decision_time)
+            observe(session.get("audits",{}).get(name),account,window,snapshot,decision_time)
         self.persist()
+
+    def audit_report(self, strategy, now):
+        session=self.session
+        if not session or not session.get("window"):
+            return None
+        stopped=session["stopped_at"]
+        window=session["window"]
+        if stopped is not None:
+            window=dict(window,phase="failed" if session.get("failure") else "stopped")
+        return session_report(strategy,self.accounts[strategy],window,session.get("audits",{}).get(strategy),
+                              now,decisions=session.get("decisions",{}).get(strategy,{}),stopped_at=stopped)
 
     def report(self, now=None, *, compact=False):
         now = time.time() if now is None else now

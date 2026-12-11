@@ -231,7 +231,7 @@ def run(output):
             print(duration, scenario, result["sizing_checked"], result["fallback_checked"], result["two_side_fallback_checked"])
     for filename, rows in (("session-summary.csv", summaries), ("trades.csv", trades), ("skipped-markets.csv", skipped)):
         with (output / filename).open("w", newline="") as file:
-            writer = csv.DictWriter(file, fieldnames=list(rows[0]), lineterminator="\n")
+            writer = csv.DictWriter(file, fieldnames=list(dict.fromkeys(key for row in rows for key in row)), lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
 

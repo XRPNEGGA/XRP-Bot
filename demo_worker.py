@@ -9,6 +9,7 @@ from demo_market import apply_settlement, timestamp
 from session_clock import fresh_snapshot
 from demo_store import save
 from portfolio import remember_chart, remember_equity
+from paper_session_report import observe
 from demo_model import PaperProbabilityModel
 from market_analysis import get_market_snapshot, KALSHI_BASE_URL
 
@@ -94,8 +95,16 @@ def run_paper(service, history_provider):
                     clock = time.time()
                     return (e.active and (not baseline or baseline["phase"]=="active" and clock<baseline["end"])
                             and fresh_snapshot(snapshot, clock))
-                run_cycle(e,model,usable,service.budget,service.limit,
-                          execution=guarded_execution(simulate_fill, service.stop_baseline, baseline_permitted))
+                held_before=bool(e.position)
+                result=run_cycle(e,model,usable,service.budget,service.limit,
+                                 execution=guarded_execution(simulate_fill, service.stop_baseline, baseline_permitted))
+                if e.active:
+                    reason=("position_already_open" if held_before else
+                            "no_qualifying_signal_or_executable_fill" if result=="processed" else
+                            "no_eligible_prediction")
+                else:
+                    reason=None
+                observe((e.service_config or {}).get("audit"),e,baseline,snapshot,time.time(),reason)
                 remember_equity(e, snapshot, time.time())
                 save(e,service.path)
                 service.snapshot = snapshot
@@ -113,7 +122,7 @@ def run_paper(service, history_provider):
                     if e.service_config:
                         e.service_config["active"] = False
                         if baseline:
-                            baseline.update(phase="finished",finished_at=now)
+                            baseline.update(phase="finished",finished_at=now,stopped_at=now)
                     save(e, service.path)
                 trial = service.experiment
                 if trial.pending_or_running(now) and all(
