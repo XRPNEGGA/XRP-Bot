@@ -743,7 +743,7 @@ function renderCountdown(){
  set('sessionTime',showTime?clockText(seconds):phase==='stopping'?'00:00':'–:–');
 }
 setInterval(renderCountdown,500);
-window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.type!=='streamlit:render')return;if(e.data.args.snapshot?.markets?.length)snapshot=e.data.args.snapshot;receiveCountdown(e.data.args.paper?.countdown);ownerBalance=e.data.args.can_view_kalshi_balance===true;kalshiBalance=ownerBalance?e.data.args.kalshi_balance_cents:null;kalshiPortfolio=ownerBalance?e.data.args.kalshi_portfolio:null;receiveHistory(e.data.args.history_reply);renderPaper(e.data.args.paper);renderComparison(e.data.args.paper);if(typeof e.data.args.control_error==='string')set('comparisonStatus',e.data.args.control_error);else if(e.data.args.control_error)set('status','Worker did not confirm the request. Check the latest session state before retrying.');refresh();});
+window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.type!=='streamlit:render')return;if(e.data.args.snapshot?.markets?.length){snapshot=e.data.args.snapshot;refresh();}receiveCountdown(e.data.args.paper?.countdown);ownerBalance=e.data.args.can_view_kalshi_balance===true;kalshiBalance=ownerBalance?e.data.args.kalshi_balance_cents:null;kalshiPortfolio=ownerBalance?e.data.args.kalshi_portfolio:null;receiveHistory(e.data.args.history_reply);renderPaper(e.data.args.paper);renderComparison(e.data.args.paper);if(typeof e.data.args.control_error==='string')set('comparisonStatus',e.data.args.control_error);else if(e.data.args.control_error)set('status','Worker did not confirm the request. Check the latest session state before retrying.');refresh();});
 async function getKalshi(){if(!snapshot||!Array.isArray(snapshot.markets)||Date.now()-snapshot.fetched_at>30000)throw Error('Stale or unavailable server feed');return snapshot;}
 function applyInstallMetadata(){
  try{
@@ -810,9 +810,9 @@ const percent=(side,kind)=>{
 document.getElementById('marketContractDetails').hidden=false;
 set('marketContractDetails',' · '+(typeof threshold==='number'&&Number.isFinite(threshold)?'Settlement threshold $'+threshold.toFixed(4):'Settlement threshold unavailable')+
  ' · '+Math.max(0,Math.ceil((nextEnd-now)/1000))+'s remaining · Public bid / ask · YES '+percent('yes','bid')+' / '+percent('yes','ask')+
- ' · NO '+percent('no','bid')+' / '+percent('no','ask'));set('quoteSource',Date.now()-data.fetched_at>6000?'Cached public quote':'Live public quote');set('controlQuoteStatus',Date.now()-data.fetched_at>6000?'Cached quote':'Live public quote');}catch{set('controlQuoteStatus','Quote unavailable or stale');if(!end||end<=Date.now())set('clock','—:—');set('yes','—');set('no','—');set('marketQuote',snapshot?.fetched_at&&Date.now()-snapshot.fetched_at>30000?'Stale':'Unavailable');set('quoteSource','Public market data · view only');set('marketContractDetails','');document.getElementById('marketContractDetails').hidden=true}refreshing=false;
+ ' · NO '+percent('no','bid')+' / '+percent('no','ask'));set('quoteSource',Date.now()-data.fetched_at>6000?'Cached public quote':'Live public quote');const quoteAge=Math.max(0,(Date.now()-data.fetched_at)/1000);set('controlQuoteStatus',(quoteAge>6?'Cached quote':'Live public quote')+' · Snapshot age '+quoteAge.toFixed(1)+'s');}catch{set('controlQuoteStatus','Quote unavailable or stale');if(!end||end<=Date.now())set('clock','—:—');set('yes','—');set('no','—');set('marketQuote',snapshot?.fetched_at&&Date.now()-snapshot.fetched_at>30000?'Stale':'Unavailable');set('quoteSource','Public market data · view only');set('marketContractDetails','');document.getElementById('marketContractDetails').hidden=true}refreshing=false;
 }
-refresh();setInterval(refresh,5000);setInterval(()=>{if(watched)renderContract()},1000);
+refresh();setInterval(refresh,2000);setInterval(()=>{if(watched)renderContract()},1000);
 const PRICE_WINDOW=60000, PRICE_LIVE=2500;
 let liveVisible=false, priceSocket=null, pricePoll=null, priceRetry=null, priceDraw=null;
 let prices=[], provider='Coinbase', lastReceipt=0, openedAt=0, exchangeConnected=false, retryCount=0, nextPrimary=0;

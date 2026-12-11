@@ -34,38 +34,43 @@ mobile = components.declare_component(
 )
 
 
-@st.cache_data(ttl=4, show_spinner=False)
+@st.cache_resource
+def market_feed_state():
+    from threading import Lock
+    return {"lock": Lock(), "retry_at": 0.0, "delay": 2.0, "last": None}
+
+
+@st.cache_data(ttl=1.5, show_spinner=False)
 def market_snapshot():
-    for host in (
-        "external-api.kalshi.com",
-        "api.elections.kalshi.com",
-    ):
-        try:
-            response = requests.get(
-                f"https://{host}/trade-api/v2/markets",
-                params={
-                    "series_ticker": "KXXRP15M",
-                    "status": "open",
-                    "limit": 100,
-                },
-                timeout=5,
-            )
-            response.raise_for_status()
-            markets = response.json()["markets"]
-
-            if isinstance(markets, list) and markets:
-                return {
-                    "markets": markets,
-                    "fetched_at": int(time.time() * 1000),
-                }
-
-        except (requests.RequestException, ValueError, KeyError):
-            continue
-
-    return {
-        "markets": [],
-        "fetched_at": int(time.time() * 1000),
-    }
+    state = market_feed_state()
+    with state["lock"]:
+        if time.monotonic() < state["retry_at"]:
+            return state["last"] or {"markets": [], "fetched_at": 0}
+        for host in ("external-api.kalshi.com", "api.elections.kalshi.com"):
+            try:
+                response = requests.get(
+                    f"https://{host}/trade-api/v2/markets",
+                    params={"series_ticker": "KXXRP15M", "status": "open", "limit": 100},
+                    timeout=5,
+                )
+                if response.status_code == 429:
+                    try:
+                        retry = float(response.headers.get("Retry-After", "0"))
+                    except (ValueError, TypeError):
+                        retry = 0
+                    state["retry_at"] = time.monotonic() + max(state["delay"], retry)
+                    state["delay"] = min(60.0, state["delay"] * 2)
+                    break
+                response.raise_for_status()
+                markets = response.json()["markets"]
+                if isinstance(markets, list) and markets:
+                    state["last"] = {"markets": markets, "fetched_at": int(time.time() * 1000)}
+                    state["delay"] = 2.0
+                    state["retry_at"] = 0.0
+                    return state["last"]
+            except (requests.RequestException, ValueError, KeyError):
+                continue
+        return state["last"] or {"markets": [], "fetched_at": 0}
 
 
 def paper_request(method, path, body=None):
