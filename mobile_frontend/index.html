@@ -7,7 +7,7 @@
 #stopComparison{margin-top:8px}.comparison-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .comparison-results dt{color:#A9A2BA;font-size:.82rem}.comparison-results dd{margin:2px 0 10px;font-weight:700}
 .portfolio-heading{display:flex;align-items:center;gap:10px;color:#00CFFF}.portfolio-heading .wallet{margin-left:auto;color:#A78BFA}.portfolio-heading button{border:0;background:none;color:#A78BFA;padding:8px}
-.portfolio-equity{font-size:clamp(38px,11vw,55px);font-weight:800;color:#00CFFF;margin-top:10px}.portfolio-strip{padding:14px 0;margin:16px 0;border-block:1px solid #303044;color:#A78BFA}.portfolio-breakdown b{font-size:20px}.filters{display:flex;gap:4px;margin:18px 0}.filters button{flex:1;min-width:0;background:#151221;color:#B9B1CA;border:1px solid #303044;border-radius:20px;padding:8px 1px}.filters [aria-pressed=true]{background:#151221;border-color:#A78BFA;color:#00CFFF;box-shadow:0 0 8px #A78BFA69}.portfolio-list{max-height:55vh;overflow:auto}.portfolio-empty{text-align:center;padding:26px 0}.gain{color:#36eba6}.loss{color:#ff7692}.portfolio-list summary{overflow-wrap:anywhere}.nav button{font-size:10px;color:#A78BFA}.nav button.active{color:#00CFFF;text-shadow:0 0 8px #00CFFF66}.real-view .demo-only{display:none!important}
+.portfolio-equity{font-size:clamp(38px,11vw,55px);font-weight:800;color:#00CFFF;margin-top:10px}.portfolio-strip{padding:14px 0;margin:16px 0;border-block:1px solid #303044;color:#A78BFA}.portfolio-breakdown{grid-template-columns:repeat(3,minmax(0,1fr));overflow-wrap:anywhere}.portfolio-breakdown b{font-size:20px}.filters{display:flex;gap:4px;margin:18px 0}.filters button{flex:1;min-width:0;background:#151221;color:#B9B1CA;border:1px solid #303044;border-radius:20px;padding:8px 1px}.filters [aria-pressed=true]{background:#151221;border-color:#A78BFA;color:#00CFFF;box-shadow:0 0 8px #A78BFA69}.portfolio-list{max-height:55vh;overflow:auto}.portfolio-empty{text-align:center;padding:26px 0}.gain{color:#36eba6}.loss{color:#ff7692}.portfolio-list summary{overflow-wrap:anywhere}.nav button{font-size:10px;color:#A78BFA}.nav button.active{color:#00CFFF;text-shadow:0 0 8px #00CFFF66}.real-view .demo-only{display:none!important}
 
 :root{color-scheme:dark;background:#0B0C12;color:#D0C5E5}main{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:calc(100px + env(safe-area-inset-bottom))}
 h1,h2,.price{color:#00CFFF}.badge,.card,.hero,.activate,.nav{background:#151221}.badge{color:#36EBA6}.prob b{color:#D0C5E5}
@@ -80,7 +80,7 @@ main{flex:1 1 0;min-height:0;height:auto;width:100%;padding-bottom:20px}
  <div class="portfolio-heading"><h1>Balance</h1><button id="hideBalance" aria-label="Hide financial amounts" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12Q12 0 22 12Q12 24 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button><span class="icon wallet" data-icon="wallet"></span></div>
  <div class="portfolio-equity" id="portfolioEquity">—</div><p id="portfolioChange" class="muted">24h performance unavailable</p>
  <div class="portfolio-strip" id="portfolioMode">♢ Demo Mode</div>
- <div class="stats portfolio-breakdown"><div>Positions<b id="portfolioPositions">—</b></div><div>Cash<b id="portfolioCash">—</b></div><div>Credit<b id="portfolioCredit">—</b></div></div>
+ <div class="stats portfolio-breakdown"><div>Positions<b id="portfolioPositions">—</b></div><div>Cash<b id="portfolioCash">—</b></div><div><span id="portfolioCreditLabel">Credit</span><b id="portfolioCredit">—</b></div></div>
  <div class="filters" role="group" aria-label="Transaction filter"><button data-filter="open">Open</button><button data-filter="pending">Pending</button><button data-filter="closed" aria-pressed="true">Closed</button><button data-filter="all">All</button></div>
  <div class="split"><h2>Transaction History</h2><button id="exportPortfolio" type="button">Export CSV</button></div>
  <details><summary>Filter and sort</summary>
@@ -122,6 +122,7 @@ showPage([...nav.children].some(b=>b.dataset.page===preferredPage)?preferredPage
 
 let values={amount:5,limit:5},active=false,connected=false,pending=false;
 function dollarCents(input){
+ if(input.validationMessage)return null;
  const raw=input.value.trim().replace(/,/g,'');
  if(!/^\d+(?:\.\d{0,2})?$/.test(raw))return null;
  const cents=Math.round(Number(raw)*100);
@@ -134,6 +135,20 @@ function bindCurrencyInput(field,changed,optional=false){
  field.inputMode='numeric';
  field.classList.add('currency-input');
  const moveToEnd=()=>field.setSelectionRange(field.value.length,field.value.length);
+ field.addEventListener('paste',event=>{
+  const raw=event.clipboardData?.getData('text/plain').trim();
+  if(!raw)return;
+  event.preventDefault();
+  if(!/^\$?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(raw)){
+   field.setCustomValidity('Enter a valid non-negative currency amount.');changed();return;
+  }
+  const cents=Math.round(Number(raw.replace(/[$,]/g,''))*100);
+  if(!Number.isSafeInteger(cents)||cents>=1e12){
+   field.setCustomValidity('Enter a valid non-negative currency amount.');changed();return;
+  }
+  field.setCustomValidity('');
+  field.value=formatCurrencyCents(cents);moveToEnd();changed();
+ });
  field.addEventListener('focus',moveToEnd);
  field.addEventListener('click',moveToEnd);
  field.addEventListener('beforeinput',event=>{
@@ -142,6 +157,7 @@ function bindCurrencyInput(field,changed,optional=false){
 
  field.addEventListener('beforeinput',event=>{
   if(event.inputType!=='deleteContentBackward'||field.selectionStart!==field.selectionEnd)return;
+  if(field.validationMessage)return;
   event.preventDefault();
   const cents=dollarCents(field)??0;
   field.value=formatCurrencyCents(Math.floor(cents/10));
@@ -149,7 +165,12 @@ function bindCurrencyInput(field,changed,optional=false){
   changed();
  });
  field.oninput=()=>{
-  const digits=field.value.replace(/\D/g,'').replace(/^0+(?=\d)/,'').slice(0,12);
+  if(!/^[0-9,.]*$/.test(field.value)||field.value.replace(/\D/g,'').length>12||(field.value.match(/\./g)||[]).length>1){
+   field.setCustomValidity('Enter a valid non-negative currency amount.');
+   changed();return;
+  }
+  field.setCustomValidity('');
+  const digits=field.value.replace(/\D/g,'').replace(/^0+(?=\d)/,'');
   field.value=optional&&!digits?'':formatCurrencyCents(Number(digits||0));
   field.setSelectionRange(field.value.length,field.value.length);
   changed();
@@ -175,7 +196,10 @@ document.getElementById('activate').onclick=()=>{
  if(scheduled||active){sendControl(scheduled?{action:'stop_session'}:{active:false});return;}
  const minutes=Number(document.getElementById('comparisonMinutes').value);
  if(!Number.isInteger(minutes)||minutes<45||minutes>2880||minutes%15){set('status','Choose 45 minutes to 48 hours in 15-minute increments.');return;}
- sendControl({action:'activate_session',minutes,
+ const used=latestPaper?.spent??0;
+ if(used>0&&!latestPaper?.explicit_spending_reset){set('status','Worker update required to preserve session spending.');return;}
+ const reset=used>0&&window.confirm('Reset the paper spending limit for a new session? Cancel to keep spending already used.');
+ sendControl({action:'activate_session',minutes,reset_spending:reset,spent:used,
               budget:Math.round(values.amount*100),limit:Math.round(values.limit*100)});
 };
 let spent=0;
@@ -429,7 +453,8 @@ function renderPortfolio(p){
  const equity=realView?cash:account?.equity;
  const positions=realView?null:account?.positions;
  set('portfolioEquity',displayMoney(equity));set('portfolioCash',displayMoney(cash));
- set('portfolioPositions',displayMoney(positions));set('portfolioCredit',displayMoney(account?.credit));
+ set('portfolioPositions',displayMoney(positions));set('portfolioCreditLabel',realView?'Portfolio value':'Credit');
+ set('portfolioCredit',displayMoney(realView?(ready?fixedDollars(account.portfolio_value_dollars)??account.reported_value:null):account?.credit));
  set('portfolioMode',realView?'♢ Real Mode — Kalshi Account · Locked':'♢ Demo Mode · '+(account?.strategy??strategyControl.selectedOptions[0]?.textContent??'Baseline'));
  const performance=realView&&ready?account.realized_performance:null;
  const change=realView?performance?.net_cents:account?.change;

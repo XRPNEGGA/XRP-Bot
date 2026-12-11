@@ -451,7 +451,9 @@ def dashboard():
                         "action",
                         "spent",
                         "minutes",
+                        "reset_spending",
                     )
+                    if key in event
                 },
             )
 

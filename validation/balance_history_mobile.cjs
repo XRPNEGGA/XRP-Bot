@@ -41,7 +41,8 @@ server.listen(0, '127.0.0.1', async () => {
       window.pendingHistory = [];
       window.respond = () => {
         const event = window.pendingHistory.shift();
-        emit({id: event.id, result: {rows: event.source === 'real' ? [trade('REAL-TRADE', 1)] : rows(), next: null}});
+        emit({id: event.id, result: event.source==='session' ? {report:{session_id:'fixture',total_spent_cents:500}}
+          : {rows: event.source === 'real' ? [trade('REAL-TRADE', 1)] : rows(), next: null}});
       };
       window.addEventListener('message', e => {
         if (e.data?.type === 'streamlit:componentReady') emit();
@@ -57,9 +58,24 @@ server.listen(0, '127.0.0.1', async () => {
       await page.waitForFunction(() => window.pendingHistory.length);
       await page.evaluate(() => window.respond());
     }
+    const amount=page.locator('#amount');
+    await amount.fill('-1234');
+    assert.ok(await amount.evaluate(el=>!el.checkValidity()));
+    await amount.fill('123450');
+    assert.equal(await amount.inputValue(),'1,234.50');
+    await amount.fill('');
+    await amount.pressSequentially('500');
+    assert.equal(await amount.inputValue(),'5.00');
     await click('Balance');
     await deliver();
     await text('#portfolioRows', 'PAPER-1');
+    await page.getByText('Filter and sort',{exact:true}).click();
+    await page.locator('#exportSessionReport').click();
+    const downloading=page.waitForEvent('download');
+    await deliver();
+    const download=await downloading;
+    assert.equal(download.suggestedFilename(),'paper-session.json');
+    assert.equal(JSON.parse(fs.readFileSync(await download.path(),'utf8')).total_spent_cents,500);
     await page.evaluate(() => fixture({count: 2, active: true}));
     await page.waitForFunction(() => window.pendingHistory.length);
     await text('#portfolioRows', 'PAPER-1');

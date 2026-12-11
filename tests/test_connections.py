@@ -72,8 +72,8 @@ class ConnectionTests(unittest.TestCase):
         tree = ast.parse(Path("app.py").read_text())
         node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "private_kalshi_portfolio")
         streamlit = SimpleNamespace(session_state={})
-        request = Mock(return_value={"cash": 12345, "sources": {}})
-        env = {"st": streamlit, "time": SimpleNamespace(monotonic=lambda: 123), "paper_request": request}
+        request = Mock(return_value={"cash": 12345, "status":"connected", "as_of": 120})
+        env = {"st": streamlit, "time": SimpleNamespace(monotonic=lambda: 123,time=lambda: 123), "paper_request": request}
         exec(compile(ast.Module(body=[node], type_ignores=[]), "app.py", "exec"), env)
         private = env["private_kalshi_portfolio"]
         self.assertIsNone(private(False))
@@ -81,6 +81,11 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(private(True)["cash"], 12345)
         self.assertEqual(private(True)["cash"], 12345)
         request.assert_called_once_with("GET", "/kalshi-summary")
+        env["time"].time=lambda:301
+        self.assertIsNone(private(True))
+        streamlit.session_state.clear()
+        request.return_value={"status":"access_denied"}
+        self.assertIsNone(private(True))
         self.assertIsNone(private(False))
         self.assertFalse(streamlit.session_state)
 

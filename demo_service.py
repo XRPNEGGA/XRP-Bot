@@ -167,7 +167,7 @@ class PaperService:
                             "predictions": self.phase in ("analyzing","active") and self.wants_entries(),
                             "execution": self.phase in ("active","managing","stopping"),
                             "recording": self.has_positions() and self.phase in ("active","managing","stopping","settlement")},
-                        real_mode_locked=True,kalshi_account_status=self.kalshi_account_status,
+                        real_mode_locked=True,explicit_spending_reset=True,kalshi_account_status=self.kalshi_account_status,
                         portfolio=paper_portfolio(e, self.snapshot, time.time(), summary=True),
                         strategy_portfolios={
                             name: paper_portfolio(account, self.snapshot, time.time(), label, summary=True)
@@ -349,13 +349,19 @@ class PaperService:
             window=authorize(body.get("minutes"),time.time())
             budget,limit=body.get("budget"),body.get("limit")
             ledger=self.engine.ledger
+            reset=body.get("reset_spending",False)
+            if type(reset) is not bool:
+                raise ValueError("Invalid paper spending reset")
+            if reset and (type(body.get("spent")) is not int or body["spent"]!=ledger.spent):
+                raise ValueError("Session spending changed; reload before resetting")
+            used=0 if reset else ledger.spent
             if (type(budget) is not int or type(limit) is not int or not 0<budget<=limit<=10000 or
-                    ledger.reserved or min(budget,limit,ledger.available)<2):
+                    ledger.reserved or min(budget,limit-used,ledger.available)<2):
                 raise ValueError("Check paper trade amount, spending limit and available cash")
             self.session_reports.archive(self.current_session_report("baseline",time.time()))
-            new=dict(active=False,budget=budget,limit=limit,window=window,audit=new_audit(self.engine))
+            new=dict(active=False,budget=budget,limit=limit,window=window,audit=dict(new_audit(self.engine),starting_spent_cents=used))
             self.engine.session_id=window["authorization_id"]
-            ledger.spent=0
+            ledger.spent=used
             reserved=None
         else:
             if not old or phase not in ("initializing","ready","active"):

@@ -130,39 +130,37 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             PaperService("unused","short")
 
-    def test_timed_trade_again_starts_fresh_spending_with_history(self):
+    def test_timed_reactivation_carries_spend_until_explicit_reset(self):
         def post(**body):
             return requests.post(self.url + "/control", headers=self.headers, json=body, timeout=3)
 
-        quotes = {"YES": (48, 50), "NO": (50, 52)}
-        engine = self.service.engine
-        self.assertEqual(post(active=True, budget=500, limit=500).status_code, 200)
+        engine=self.service.engine
+        self.assertEqual(post(active=True,budget=500,limit=500).status_code,200)
         self.confirm_window()
-        engine.step("A", .8, quotes, 500, 500, 0, 180)
-        self.assertEqual(post(action="new_session", spent=466).status_code, 400)
-        self.assertEqual(post(active=False).status_code, 200)
-        self.assertEqual(post(action="new_session", spent=466).status_code, 400)
-        engine.settle("A", "YES")
-        reactivated = post(active=True, budget=500, limit=500).json()
+        engine.step("A",.8,{"YES":(48,50),"NO":(50,52)},500,500,0,180)
+        self.assertEqual(post(active=False).status_code,200)
+        self.assertEqual(post(active=True,budget=500,limit=500,reset_spending=True,spent=466).status_code,400)
+        engine.settle("A","YES")
+        resumed=post(active=True,budget=500,limit=500).json()
+        self.assertEqual(resumed["spent"],466)
+        self.assertEqual(len(resumed["history"]),1)
         self.confirm_window()
-        self.assertEqual(reactivated["spent"], 0)
-        self.assertEqual(len(reactivated["history"]), 1)
-        self.assertEqual(post(action="new_session", spent=0).status_code, 400)
-        engine.step("B", .8, quotes, 500, 500, 0, 120)
-        self.assertEqual(engine.position["ticker"], "B")
-        self.assertEqual(post(active=False).status_code, 200)
-        self.assertEqual(post(action="new_session", spent=0).status_code, 400)
-        restored = load(self.service.path)
-        self.assertEqual(restored.ledger.spent, 466)
-        self.assertEqual(restored.traded, {"A","B"})
-        self.assertEqual(len(restored.history), 1)
-        self.assertEqual(restored.position["ticker"], "B")
-        self.assertEqual(post(action="new_session", spent=466).status_code, 400)
-        self.assertEqual(post(active=True, budget=10000, limit=10000).status_code, 400)
-        engine.settle("B", "YES")
-        self.assertEqual(post(active=True, budget=10000, limit=10000).status_code, 200)
-        self.assertEqual(post(active=False).status_code, 200)
-        self.assertEqual(post(active=True, budget=10000, limit=10001).status_code, 400)
+        engine.step("B",.8,{"YES":(48,50),"NO":(50,52)},500,500,0,180)
+        self.assertIsNone(engine.position)
+        self.assertEqual(post(active=False).status_code,200)
+        self.assertEqual(post(active=True,budget=500,limit=500,reset_spending=True,spent=0).status_code,400)
+        self.assertEqual(post(active=True,budget=500,limit=500,reset_spending="yes",spent=466).status_code,400)
+        reset=post(active=True,budget=500,limit=500,reset_spending=True,spent=466)
+        self.assertEqual(reset.status_code,200)
+        self.assertEqual(reset.json()["spent"],0)
+        restored=load(self.service.path)
+        self.assertEqual(restored.ledger.cash,resumed["cash"])
+        self.assertEqual(len(restored.history),1)
+        self.assertEqual(restored.traded,{"A"})
+        self.assertEqual(post(active=False).status_code,200)
+        self.assertEqual(post(active=True,budget=10000,limit=10000).status_code,200)
+        self.assertEqual(post(active=False).status_code,200)
+        self.assertEqual(post(active=True,budget=10000,limit=10001).status_code,400)
 
     def test_new_session_preserves_spending_if_save_fails(self):
         self.service.engine.ledger.spent = 125

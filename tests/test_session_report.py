@@ -35,12 +35,15 @@ class PaperSessionReportTests(unittest.TestCase):
             self.assertEqual(trade["settlement_outcome"],"YES")
             self.assertEqual(trade["signal_quote_cents"],25)
             self.assertEqual(first["fees_cents"],trade["entry_fee"])
+            self.assertEqual(first["total_spent_cents"],trade["cost"])
+            self.assertEqual(first["completed_trades"],1)
             self.assertEqual(first["realized_net_cents"],first["ending_cash_cents"]-first["starting_cash_cents"])
             self.assertEqual(first["win_rate_percent"],100)
             self.assertEqual(first["observed_max_drawdown_cents"],0)
             self.assertEqual(len(first["skipped"]),2)
             with patch("demo_service.time.time",return_value=now+2701):
-                restarted.control({"action":"activate_session","minutes":2880,"budget":500,"limit":500})
+                restarted.control({"action":"activate_session","minutes":2880,"budget":500,"limit":500,
+                                   "reset_spending":True,"spent":engine.ledger.spent})
             archived=restarted.report_response({"session_id":[first["session_id"]]})["report"]
             self.assertEqual(archived["trades"],first["trades"])
             self.assertEqual(restarted.report_response({})["report"]["trades"],[])
