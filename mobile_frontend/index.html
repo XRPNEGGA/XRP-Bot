@@ -88,6 +88,7 @@ main{flex:1 1 0;min-height:0;height:auto;width:100%;padding-bottom:20px}
  <select id="portfolioType"><option value="">Any</option><option value="purchase">Purchases</option><option value="sale">Sales</option><option value="settlement">Settlements</option><option value="wins">Winning trades</option><option value="losses">Losing trades</option><option value="fees">Fees</option><option value="deposit">Deposits</option><option value="withdrawal">Withdrawals</option><option value="current">Current session</option><option value="previous">Previous sessions</option></select>
  <label for="portfolioSort">Sort</label><select id="portfolioSort"><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select>
  <button id="exportValuations" type="button">Export demo valuations</button>
+ <button class="demo-only" id="exportSessionReport" type="button">Export paper session report</button>
  </details>
  <p class="muted" id="portfolioStatus" role="status"></p>
  <div id="portfolioRows" class="portfolio-list"></div><button id="morePortfolio" type="button" hidden>Show more</button>
@@ -375,6 +376,14 @@ function receiveHistory(reply){
    renderContract();view.scrollIntoView({block:'start'});return;
  }
  if(request.export){
+   if(request.export==='session'){
+     if(result?.report&&!amountsHidden&&!realView){
+       const url=URL.createObjectURL(new Blob([JSON.stringify(result.report,null,2)],{type:'application/json'}));
+       const link=document.createElement('a');link.href=url;link.download='paper-session.json';link.click();
+       setTimeout(()=>URL.revokeObjectURL(url),1000);
+     }else{alert('No paper session report is available.');}
+     return;
+   }
    if(result?.rows?.length)downloadPortfolio(result.rows,request.name);
    else if(!result||result.unavailable)alert('History export unavailable. Try again.');
    return;
@@ -421,6 +430,7 @@ function renderPortfolio(p){
  if(ready&&pageData?.incomplete)status='Some Kalshi history is unavailable or incomplete.';
  if(ready&&Number.isFinite(account.as_of))status+=(status?' · ':'')+'Synced '+new Date(account.as_of*1000).toLocaleTimeString();
  set('portfolioStatus',status);
+ document.getElementById('exportSessionReport').disabled=amountsHidden||realView||!ready||!!historyRequest;
  document.getElementById('exportValuations').disabled=amountsHidden||realView||!ready||!!historyRequest;
  document.getElementById('exportPortfolio').disabled=amountsHidden||!pageData?.rows?.length||!!historyRequest;
  const more=document.getElementById('morePortfolio');
@@ -528,6 +538,7 @@ function downloadPortfolio(rows,name){
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 document.getElementById('exportPortfolio').onclick=()=>queryHistory({export:1},{export:true,name:(realView?'kalshi':'paper')+'-'+portfolioFilter});
+document.getElementById('exportSessionReport').onclick=()=>{if(!realView&&!amountsHidden)queryHistory({source:'session'},{export:'session'});};
 document.getElementById('exportValuations').onclick=()=>{if(!realView)queryHistory({kind:'valuations'},{export:true,name:'paper-valuations'});};
 function renderComparison(p){
  const start=document.getElementById('startComparison'),stop=document.getElementById('stopComparison');

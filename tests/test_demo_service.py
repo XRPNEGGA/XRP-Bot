@@ -130,7 +130,7 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             PaperService("unused","short")
 
-    def test_trade_again_and_explicit_new_session(self):
+    def test_timed_trade_again_starts_fresh_spending_with_history(self):
         def post(**body):
             return requests.post(self.url + "/control", headers=self.headers, json=body, timeout=3)
 
@@ -145,22 +145,21 @@ class ServiceTests(unittest.TestCase):
         engine.settle("A", "YES")
         reactivated = post(active=True, budget=500, limit=500).json()
         self.confirm_window()
-        self.assertEqual(reactivated["spent"], 466)
+        self.assertEqual(reactivated["spent"], 0)
         self.assertEqual(len(reactivated["history"]), 1)
+        self.assertEqual(post(action="new_session", spent=0).status_code, 400)
         engine.step("B", .8, quotes, 500, 500, 0, 120)
-        self.assertIsNone(engine.position)
+        self.assertEqual(engine.position["ticker"], "B")
         self.assertEqual(post(active=False).status_code, 200)
         self.assertEqual(post(action="new_session", spent=0).status_code, 400)
-        reset = post(action="new_session", spent=466).json()
-        self.assertEqual(reset["spent"], 0)
-        self.assertEqual(reset["cash"], reactivated["cash"])
-        self.assertEqual(reset["history"], reactivated["history"])
-        self.assertFalse(reset["active"])
         restored = load(self.service.path)
-        self.assertEqual(restored.ledger.spent, 0)
-        self.assertEqual(restored.traded, {"A"})
+        self.assertEqual(restored.ledger.spent, 466)
+        self.assertEqual(restored.traded, {"A","B"})
         self.assertEqual(len(restored.history), 1)
+        self.assertEqual(restored.position["ticker"], "B")
         self.assertEqual(post(action="new_session", spent=466).status_code, 400)
+        self.assertEqual(post(active=True, budget=10000, limit=10000).status_code, 400)
+        engine.settle("B", "YES")
         self.assertEqual(post(active=True, budget=10000, limit=10000).status_code, 200)
         self.assertEqual(post(active=False).status_code, 200)
         self.assertEqual(post(active=True, budget=10000, limit=10001).status_code, 400)

@@ -144,6 +144,8 @@ def run_study(cache):
         "fixed_40_80_no_value_filter":replace(base,edge=-100,require_buffer=False),
         "adaptive_40_no_value_filter":replace(base,edge=-100,require_buffer=False,exit="adaptive_price"),
         "hold_40_no_value_filter":replace(base,edge=-100,require_buffer=False,exit="settle"),
+        "immediate_40_no_value_filter":replace(base,edge=-100,require_buffer=False,exit="immediate"),
+        "immediate_40_with_evidence":replace(base,exit="immediate"),
         "hold_40":replace(base,exit="settle"),"target_70":replace(base,price_target=70),
         "entry_35":replace(base,entry_below=35),"entry_45":replace(base,entry_below=45),
         "market_signal":replace(base,probability="market_midpoint"),

@@ -293,12 +293,13 @@ def request_history(event, is_owner):
         "paper": "/paper-history",
         "real": "/kalshi-history",
         "chart": "/paper-chart",
+        "session": "/paper-session-report",
     }
 
     if (
         not isinstance(source, str)
         or source not in paths
-        or (source == "real" and not is_owner)
+        or (source in ("real", "session") and not is_owner)
     ):
         return None
 
