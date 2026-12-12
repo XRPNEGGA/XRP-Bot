@@ -202,6 +202,12 @@ def owner_account():
     [data-testid="stForm"] [data-testid="stTextInput"] [data-baseweb="base-input"],
     [data-testid="stForm"] [data-testid="stTextInput"] input {border-color:transparent!important;outline:none!important;box-shadow:none!important}
     [data-testid="stForm"]:has(.xrp-login-invalid) [data-testid="stTextInput"] > div:last-child {border-color:#FF7692!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] > div:last-child,
+    [data-testid="stForm"] [data-testid="stTextInput"] > div:last-child:focus-within {border:1px solid #A78BFA!important;outline:0!important;box-shadow:none!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] > div:last-child *,
+    [data-testid="stForm"] [data-testid="stTextInput"] > div:last-child *:focus,
+    [data-testid="stForm"] [data-testid="stTextInput"] > div:last-child *:focus-within {border-color:transparent!important;outline:0!important;box-shadow:none!important}
+    [data-testid="stForm"]:has(.xrp-login-invalid) [data-testid="stTextInput"] > div:last-child {border:1px solid #FF7692!important}
     .xrp-login-invalid {color:#FF7692;font-size:14px}
     </style><div class="xrp-login-title">Welcome back!</div>""", unsafe_allow_html=True)
 
