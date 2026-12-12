@@ -61,3 +61,12 @@ class AttainableTests(unittest.TestCase):
             path.write_text("".join(json.dumps(row) + "\n" for row in rows))
             with self.assertRaisesRegex(ValueError, "Invalid frozen experimental forecast"):
                 prediction_log(path, fingerprint, 1)
+
+    def test_immediate_exit_requires_a_later_executable_price(self):
+        rows=[self.row(60,34,36),self.row(120,34,36),self.row(180,36,38)]
+        market=dict(ticker="FIXTURE",opened=0,close=900,resolved=910,label=1)
+        result=run({"FIXTURE":market},rows,Policy(entry_below=40,exit="immediate"),Execution())
+        trade=result["trades"][0]
+        self.assertEqual((trade["entry_time"],trade["exit_time"]),(120,180))
+        self.assertEqual(trade["exit_reason"],"immediate_delayed_sale")
+        self.assertLess(trade["net"],0)

@@ -15,12 +15,8 @@ async function exercise(browser,origin,width,capture){
  const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});
  const errors=[], sockets=[], controls=[], marketRequests=[];
  page.on('pageerror',e=>errors.push(e.message));
- await page.routeWebSocket('wss://data-stream.binance.vision/ws/xrpusdt@aggTrade',ws=>sockets.push(ws));
- await page.route(url=>url.hostname==='data-api.binance.vision',route=>{
-   const now=Math.floor(Date.now()/60000)*60000;
-   if(route.request().url().includes('klines'))return route.fulfill({json:[[now-120000,0,0,0,1.25],[now-60000,0,0,0,1.26],[now,0,0,0,9.99]]});
-   return route.fulfill({json:[]});
- });
+ await page.routeWebSocket('wss://ws-feed.exchange.coinbase.com',ws=>sockets.push(ws));
+ await page.routeWebSocket('wss://ws.kraken.com/v2',ws=>sockets.push(ws));
  await page.exposeFunction('recordFixtureMessage',value=>{
   if(value.read==='markets')marketRequests.push(value.visible);
   else if(!value.read)controls.push(value);
@@ -43,7 +39,7 @@ async function exercise(browser,origin,width,capture){
  await page.goto(origin);
  await page.waitForFunction(()=>document.querySelector('#balance').textContent==='$100.00');
  assert.deepEqual(await page.locator('nav button').allTextContents(),labels);
- assert.equal(sockets.length,0);
+ await page.waitForFunction(()=>priceSocket!==null);
  async function shot(name){if(capture)await page.screenshot({path:dir+'/'+name+'.png',fullPage:true});}
  async function state(phase,title,duration,remaining){
    await page.evaluate(([p,d,r])=>fixturePhase(p,d,r),[phase,duration,remaining]);
@@ -73,51 +69,40 @@ async function exercise(browser,origin,width,capture){
  for(let i=0;i<40&&sockets.length<1;i++)await new Promise(resolve=>setTimeout(resolve,50));
  assert.equal(sockets.length,1);
  const now=Date.now();
- for(let i=0;i<16;i++)sockets[0].send(JSON.stringify({s:'XRPUSDT',a:i+1,p:String(1.251+i*.0005),T:now-4000+i*240}));
- await page.waitForFunction(()=>document.querySelector('#price').textContent==='$1.2585');
- assert.equal(await page.locator('#chart polyline').getAttribute('stroke-width'),'2.5');
- await page.waitForFunction(()=>document.querySelector('#change').textContent.includes('0.80%'));
- assert.match(await page.locator('#chartStatus').textContent(),/Live price/);
+ const print=(id,value,t)=>JSON.stringify({type:'match',product_id:'XRP-USD',trade_id:id,price:String(value),time:new Date(t).toISOString()});
+ for(let i=0;i<16;i++)sockets[0].send(print(i+1,1.251+i*.0005,now-4000+i*240));
+ await page.waitForFunction(()=>document.querySelector('#price').textContent==='$1.25850');
+ assert.equal(await page.locator('#xrpDot').getAttribute('visibility'),'visible');
+ assert.equal(await page.locator('#feedBadge').textContent(),'Connected');
+ assert.match(await page.locator('#chartStatus').textContent(),/Coinbase/);
  assert.equal(await page.getByRole('button',{name:/^(pause|resume|play)$/i}).count(),0);
  await shot('markets-live');
- if(capture&&frames){
-   for(let i=0;i<9;i++){
-     const spot=(1.2585+Math.sin(i*.9)*.0018).toFixed(4);
-     sockets[0].send(JSON.stringify({s:'XRPUSDT',a:30+i,p:spot,T:Date.now()-5}));
-     await page.waitForFunction(value=>document.querySelector('#price').textContent==='$'+value,spot);
-     await page.waitForTimeout(220);
-     await page.locator('#chart').screenshot({path:frames+'/'+i+'.png'});
-   }
- }
- // A corrupt/future tick must not move the last genuine price.
- sockets[0].send(JSON.stringify({s:'XRPUSDT',a:900,p:'7',T:now+60000}));
- assert.notEqual(await page.locator('#price').textContent(),'$7.0000');
- await page.evaluate(()=>{prices.at(-1).source=Date.now()-13000;paintPrice();});
- assert.match(await page.locator('#chartStatus').textContent(),/Stale|Reconnecting|Unavailable/);
+ sockets[0].send(print(900,7,now+60000));
+ await page.evaluate(()=>{prices.at(-1).source=Date.now()-23000;paintPrice();});
+ assert.notEqual(await page.locator('#price').textContent(),'$7.00000');
+ assert.equal(await page.locator('#feedBadge').textContent(),'Delayed');
  await shot('markets-stale');
  sockets[0].close();
  for(let i=0;i<70&&sockets.length<2;i++)await new Promise(resolve=>setTimeout(resolve,50));
  assert.equal(sockets.length,2);
+ sockets[1].send(JSON.stringify({channel:'trade',type:'update',data:[{symbol:'XRP/USD',trade_id:1,price:1.259,timestamp:new Date().toISOString()}]}));
+ await page.waitForFunction(()=>document.querySelector('#price').textContent==='$1.25900');
+ assert.match(await page.locator('#chartStatus').textContent(),/Kraken/);
  const burst=await page.evaluate(()=>{
    const now=Date.now();
-   for(let i=0;i<350;i++)collectPrice(pricePoint({p:'1.25',T:now,a:2000+i},now));
+   collectExchangeTrades(Array.from({length:3200},(_,i)=>({value:1.259,source:now,receipt:now,id:String(2000+i)})));
    return prices.length;
  });
- assert.equal(burst,300);
- if(capture){
-   const cdp=await page.context().newCDPSession(page);
-   const heap=(await cdp.send('Runtime.getHeapUsage')).usedSize;
-   console.log('390px fixture capped at '+burst+' genuine-format records, browser JS used heap '+heap+' bytes.');
- }
+ assert.equal(burst,3000);
  await page.getByRole('button',{name:'Balance',exact:true}).click();await shot('balance');
- assert.equal(await page.evaluate(()=>priceSocket===null&&prices.length===0&&pricePoll===null),true);
+ assert.equal(await page.evaluate(()=>priceSocket!==null&&prices.length>0&&pricePoll!==null),true);
  await page.getByRole('button',{name:'Performance',exact:true}).click();await shot('performance');
  await page.getByRole('button',{name:'Modes',exact:true}).click();await shot('modes');
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  await page.reload();
  await page.waitForFunction(()=>document.querySelector('nav [aria-current=page]').textContent==='Modes');
  assert.equal(controls.length,0);
- assert(marketRequests.includes(true)&&marketRequests.includes(false));
+ assert(marketRequests.includes(true));
  assert.deepEqual(errors,[]);
  await page.close();
 }

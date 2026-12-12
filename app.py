@@ -196,6 +196,13 @@ def owner_account():
     [data-testid="stForm"] [data-testid="stTextInput"] > div:last-child div {background-color:#0D0E13!important;border-color:transparent!important;box-shadow:none!important}
     [data-testid="stForm"] [data-testid="stTextInput"] input {background:#0D0E13!important;padding-left:36px!important;font-size:17px!important}
     [data-testid="stForm"] [data-testid="stTextInput"] button {align-self:stretch!important;height:auto!important;background:#0D0E13!important}
+    /* Keep BaseWeb's focus/error styling from coloring the login border red. */
+    [data-testid="stForm"] [data-testid="stTextInput"] > div:last-child {border-color:#A78BFA!important;outline:none!important;box-shadow:none!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] [data-baseweb="input"],
+    [data-testid="stForm"] [data-testid="stTextInput"] [data-baseweb="base-input"],
+    [data-testid="stForm"] [data-testid="stTextInput"] input {border-color:transparent!important;outline:none!important;box-shadow:none!important}
+    [data-testid="stForm"]:has(.xrp-login-invalid) [data-testid="stTextInput"] > div:last-child {border-color:#FF7692!important}
+    .xrp-login-invalid {color:#FF7692;font-size:14px}
     </style><div class="xrp-login-title">Welcome back!</div>""", unsafe_allow_html=True)
 
     with st.form(
@@ -241,7 +248,7 @@ def owner_account():
                 st.rerun()
 
             else:
-                st.error("Incorrect password.")
+                st.markdown('<div class="xrp-login-invalid" role="alert">Incorrect password.</div>', unsafe_allow_html=True)
 
     return False
 
@@ -283,7 +290,11 @@ def private_kalshi_portfolio(is_owner):
 
         st.session_state["kalshi_portfolio"] = previous
 
-    return previous[1]
+    account = previous[1]
+    if not isinstance(account, dict) or account.get("status") != "connected":
+        return None
+    as_of = account.get("as_of")
+    return account if type(as_of) in (int, float) and 0 <= time.time()-as_of <= 180 else None
 
 
 def request_history(event, is_owner):
@@ -293,12 +304,13 @@ def request_history(event, is_owner):
         "paper": "/paper-history",
         "real": "/kalshi-history",
         "chart": "/paper-chart",
+        "session": "/paper-session-report",
     }
 
     if (
         not isinstance(source, str)
         or source not in paths
-        or (source == "real" and not is_owner)
+        or (source in ("real", "session") and not is_owner)
     ):
         return None
 
@@ -354,10 +366,9 @@ def dashboard():
             state or {},
         )
 
-    reply = st.session_state.pop(
-        "history_reply",
-        None,
-    )
+    reply = st.session_state.get("history_reply")
+    if reply and reply.get("one_shot"):
+        st.session_state.pop("history_reply", None)
 
     if (
         reply
@@ -418,6 +429,9 @@ def dashboard():
             st.session_state["history_reply"] = {
                 "id": event["id"],
                 "source": event.get("source"),
+                "one_shot": str(event.get("export")) == "1"
+                or event.get("source") in ("chart", "session")
+                or event.get("kind") in ("skips", "valuations"),
                 "result": request_history(
                     event,
                     is_owner,
@@ -444,7 +458,9 @@ def dashboard():
                         "action",
                         "spent",
                         "minutes",
+                        "reset_spending",
                     )
+                    if key in event
                 },
             )
 

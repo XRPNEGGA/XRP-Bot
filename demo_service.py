@@ -14,6 +14,7 @@ from demo_store import load, save, save_json
 from paper_experiment import PaperExperiment
 from session_clock import advance, authorize, status
 from portfolio import compact_trade, paper_portfolio, live_trade
+from paper_session_report import SessionReports, new_audit, session_report
 from paper_history import ACTIVITIES, FILTERS, LABELS, PaperHistory, real_page
 
 class PaperService:
@@ -22,6 +23,7 @@ class PaperService:
             raise ValueError("Require a private token of at least 32 characters")
         self.path=path
         self.history_index=PaperHistory(path)
+        self.session_reports=SessionReports(path)
         self._summary_cache=None
         self.token=token
         self.engine=load(path)
@@ -62,7 +64,7 @@ class PaperService:
             self.engine.service_config["active"] = False
             window = self.engine.service_config.get("window")
             if window and window["phase"] in ("initializing","ready","active"):
-                window.update(phase="failed",failure=reason)
+                window.update(phase="failed",failure=reason,stopped_at=now)
         paired = self.experiment.session
         if paired and paired["stopped_at"] is None and self.experiment.pending_or_running(now):
             paired.update(stopped_at=now,failure=reason)
@@ -165,7 +167,7 @@ class PaperService:
                             "predictions": self.phase in ("analyzing","active") and self.wants_entries(),
                             "execution": self.phase in ("active","managing","stopping"),
                             "recording": self.has_positions() and self.phase in ("active","managing","stopping","settlement")},
-                        real_mode_locked=True,kalshi_account_status=self.kalshi_account_status,
+                        real_mode_locked=True,explicit_spending_reset=True,kalshi_account_status=self.kalshi_account_status,
                         portfolio=paper_portfolio(e, self.snapshot, time.time(), summary=True),
                         strategy_portfolios={
                             name: paper_portfolio(account, self.snapshot, time.time(), label, summary=True)
@@ -259,6 +261,11 @@ class PaperService:
             if self.failure_pending:
                 raise OSError("Paper halt is awaiting durable storage")
             if action == "start_comparison":
+                if not self.experiment.pending_or_running(time.time()) and not any(
+                    account.position for account in self.experiment.accounts.values()
+                ):
+                    for name in self.experiment.accounts:
+                        self.session_reports.archive(self.experiment.audit_report(name,time.time()))
                 self.experiment.start(body.get("minutes"), body.get("budget"), body.get("limit"), defer=True)
                 self.stop_comparison.clear()
                 self.wake_engine()
@@ -309,6 +316,8 @@ class PaperService:
                 if min(budget, limit-self.engine.ledger.spent-self.engine.ledger.reserved,
                        self.engine.ledger.available) < 2:
                     raise ValueError("Insufficient virtual cash or remaining session budget")
+                if window:
+                    self.session_reports.archive(self.current_session_report("baseline",time.time()))
                 self.budget,self.limit=budget,limit
             restored_orders = self.engine.ledger.release_outstanding() if not active else None
             self.engine.active=active
@@ -340,17 +349,24 @@ class PaperService:
             window=authorize(body.get("minutes"),time.time())
             budget,limit=body.get("budget"),body.get("limit")
             ledger=self.engine.ledger
+            reset=body.get("reset_spending",False)
+            if type(reset) is not bool:
+                raise ValueError("Invalid paper spending reset")
+            if reset and (type(body.get("spent")) is not int or body["spent"]!=ledger.spent):
+                raise ValueError("Session spending changed; reload before resetting")
+            used=0 if reset else ledger.spent
             if (type(budget) is not int or type(limit) is not int or not 0<budget<=limit<=10000 or
-                    ledger.reserved or min(budget,limit,ledger.available)<2):
+                    ledger.reserved or min(budget,limit-used,ledger.available)<2):
                 raise ValueError("Check paper trade amount, spending limit and available cash")
-            new=dict(active=False,budget=budget,limit=limit,window=window)
+            self.session_reports.archive(self.current_session_report("baseline",time.time()))
+            new=dict(active=False,budget=budget,limit=limit,window=window,audit=dict(new_audit(self.engine),starting_spent_cents=used))
             self.engine.session_id=window["authorization_id"]
-            ledger.spent=0
+            ledger.spent=used
             reserved=None
         else:
             if not old or phase not in ("initializing","ready","active"):
                 return self.state()
-            new=dict(old,active=False,window=dict(old["window"],phase="stopped"))
+            new=dict(old,active=False,window=dict(old["window"],phase="stopped",stopped_at=time.time()))
             reserved=self.engine.ledger.release_outstanding()
         self.engine.active=False
         self.engine.service_config=new
@@ -373,6 +389,29 @@ class PaperService:
             self.wake.set()
         return self.state()
 
+    def current_session_report(self, strategy, now):
+        if strategy == "baseline":
+            config=self.engine.service_config or {}
+            window=config.get("window")
+            return session_report(strategy,self.engine,window,config.get("audit"),now,
+                                  stopped_at=window.get("stopped_at") if window else None)
+        return self.experiment.audit_report(strategy,now)
+
+    def report_response(self, query):
+        strategy=query.get("account",["baseline"])[0]
+        if strategy not in self.paper_accounts():
+            raise ValueError("Invalid paper account")
+        session_id=query.get("session_id",[""])[0]
+        with self.lock:
+            current=self.current_session_report(strategy,time.time())
+            if query.get("list")==["1"]:
+                return {"current":current["session_id"] if current else None,
+                        "archived":[row["session_id"] for row in self.session_reports.inventory()
+                                    if row["strategy"]==strategy]}
+            if not session_id or current and session_id==current["session_id"]:
+                return {"report":current}
+            return {"report":self.session_reports.read(strategy,session_id)}
+
     def server(self,port):
         service=self
         class Handler(BaseHTTPRequestHandler):
@@ -390,6 +429,13 @@ class PaperService:
                 if not self.authorized():
                     return self.respond(401,{"error":"Unauthorized"})
                 url = urlsplit(self.path)
+                if url.path == "/paper-session-report":
+                    try:
+                        return self.respond(200,service.report_response(parse_qs(url.query)))
+                    except ValueError:
+                        return self.respond(400,{"error":"Invalid paper session request"})
+                    except OSError:
+                        return self.respond(503,{"error":"Session report unavailable"})
                 if url.path in ("/paper-history", "/paper-chart", "/kalshi-history"):
                     try:
                         return self.respond(200,service.history_response(url.path, parse_qs(url.query)))
