@@ -457,13 +457,15 @@ function renderPortfolio(p){
  set('portfolioCredit',displayMoney(realView?(ready?fixedDollars(account.portfolio_value_dollars)??account.reported_value:null):account?.credit));
  set('portfolioMode',realView?'♢ Real Mode — Kalshi Account · Locked':'♢ Demo Mode · '+(account?.strategy??strategyControl.selectedOptions[0]?.textContent??'Baseline'));
  const performance=realView&&ready?account.realized_performance:null;
- const change=realView?performance?.net_cents:account?.change;
- const percent=realView?performance?.return_percent:account?.change_percent;
+ const lifetimeFallback=!realView&&!Number.isFinite(account?.change)&&strategyControl.value==='baseline'&&Number.isFinite(p?.realized_pnl);
+ const change=realView?performance?.net_cents:lifetimeFallback?p.realized_pnl:account?.change;
+ const openingBasis=lifetimeFallback&&!p.position&&Number.isFinite(account?.equity)?account.equity-p.realized_pnl:null;
+ const percent=realView?performance?.return_percent:lifetimeFallback?(openingBasis>0?100*change/openingBasis:null):account?.change_percent;
  const changeLine=document.getElementById('portfolioChange');
  changeLine.className=!amountsHidden&&change>0?'gain':!amountsHidden&&change<0?'loss':'muted';
  const dollarChange=Number.isFinite(change)?(change>0?'+':'')+displayMoney(change):'Unavailable';
  const percentChange=Number.isFinite(percent)?(percent>0?'+':'')+percent.toFixed(2)+'%':'Unavailable';
- changeLine.textContent=amountsHidden?'••••':(Number.isFinite(change)?(change>0?'↗ ':change<0?'↘ ':'→ '):'')+dollarChange+' ('+percentChange+') '+(realView?'realized trading return':'24h');
+ changeLine.textContent=amountsHidden?'••••':(Number.isFinite(change)?(change>0?'↗ ':change<0?'↘ ':'→ '):'')+dollarChange+' ('+percentChange+') '+(realView?'realized trading return':lifetimeFallback?'realized · all time':'24h');
  const list=document.getElementById('portfolioRows');
  const scrollTop=list.scrollTop;
  if(document.getElementById('Balance').hidden)return;
@@ -503,7 +505,7 @@ function renderPortfolio(p){
      const realNet=portfolioFilter==='closed'&&Number.isFinite(reportedPnl)&&Number.isFinite(reportedFees)?reportedPnl-reportedFees:null;
      const net=realView?realNet:row.net;
      const basis=realView?fixedDollars(row.total_traded_dollars):row.cost;
-     const result=Number.isFinite(net)?(net>0?'WIN':net<0?'LOSS':'BREAK EVEN'):(row.type||row.status||row.source||'Activity');
+     const result=Number.isFinite(net)?(net>0?'WIN':net<0?'LOSS':'BREAK EVEN'):(row.type||row.status||(row.source?.includes('settlements')?'Settlement':'Activity'));
      const heading=document.createElement('p');heading.className='trade-result '+(net>0?'gain':net<0?'loss':'');
      heading.textContent=[row.ticker||row.market_ticker||'Portfolio activity',row.side?.toUpperCase(),result,row.record_id?'#'+row.record_id:null].filter(Boolean).join(' · ');
      title.textContent='Trade details';
@@ -518,7 +520,7 @@ function renderPortfolio(p){
        ['Return',amountsHidden?'••••':row.cost>0?(100*row.net/row.cost).toFixed(2)+'%':'Unavailable']];
      for(const [label,value] of fields){const text=document.createElement('p');text.textContent=label+' '+value;summary.append(text);}
      const note=document.createElement('p');note.className='muted';note.textContent=
-       [Number.isFinite(recordTime(row))?new Date(recordTime(row)).toLocaleString():null,(row.reason||row.source)?.replaceAll('_',' ')].filter(Boolean).join(' · ');
+       [Number.isFinite(recordTime(row))?new Date(recordTime(row)).toLocaleString():null,(row.reason||(row.source?.includes('settlements')?'Settlement':null))?.replaceAll('_',' ')].filter(Boolean).join(' · ');
      const wrapper=document.createElement('div');wrapper.className='card';card.className='';
      wrapper.append(heading,summary,note,card);list.append(wrapper);
    }
