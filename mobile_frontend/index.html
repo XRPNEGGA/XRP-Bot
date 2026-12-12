@@ -463,7 +463,7 @@ function renderPortfolio(p){
  changeLine.className=!amountsHidden&&change>0?'gain':!amountsHidden&&change<0?'loss':'muted';
  const dollarChange=Number.isFinite(change)?(change>0?'+':'')+displayMoney(change):'Unavailable';
  const percentChange=Number.isFinite(percent)?(percent>0?'+':'')+percent.toFixed(2)+'%':'Unavailable';
- changeLine.textContent=amountsHidden?'••••':dollarChange+' ('+percentChange+') '+(realView?'realized trading return':'24h');
+ changeLine.textContent=amountsHidden?'••••':(Number.isFinite(change)?(change>0?'↗ ':change<0?'↘ ':'→ '):'')+dollarChange+' ('+percentChange+') '+(realView?'realized trading return':'24h');
  const list=document.getElementById('portfolioRows');
  const scrollTop=list.scrollTop;
  if(document.getElementById('Balance').hidden)return;
@@ -498,19 +498,27 @@ function renderPortfolio(p){
    card.open=expandedCards.has(card.dataset.key);
    card.ontoggle=()=>{if(card.open)expandedCards.add(card.dataset.key);else expandedCards.delete(card.dataset.key);};
    const title=document.createElement('summary');title.textContent=row.ticker||row.market_ticker||'Portfolio activity';card.append(title);
-   if(!realView&&portfolioFilter==='closed'&&Number.isFinite(row.net)){
-     const result=row.net>0?'WIN':row.net<0?'LOSS':'BREAK EVEN';
-     title.className='trade-result '+(row.net>0?'gain':row.net<0?'loss':'');
-     const heading=document.createElement('p');heading.className=title.className;
-     heading.textContent=[row.ticker||'XRP',row.side,result,row.record_id?'#'+row.record_id:null].filter(Boolean).join(' · ');
-     title.textContent='Trade details';title.className='';
+   if(realView||portfolioFilter==='closed'&&Number.isFinite(row.net)){
+     const reportedPnl=fixedDollars(row.realized_pnl_dollars), reportedFees=fixedDollars(row.fees_paid_dollars);
+     const realNet=portfolioFilter==='closed'&&Number.isFinite(reportedPnl)&&Number.isFinite(reportedFees)?reportedPnl-reportedFees:null;
+     const net=realView?realNet:row.net;
+     const basis=realView?fixedDollars(row.total_traded_dollars):row.cost;
+     const result=Number.isFinite(net)?(net>0?'WIN':net<0?'LOSS':'BREAK EVEN'):(row.type||row.status||row.source||'Activity');
+     const heading=document.createElement('p');heading.className='trade-result '+(net>0?'gain':net<0?'loss':'');
+     heading.textContent=[row.ticker||row.market_ticker||'Portfolio activity',row.side?.toUpperCase(),result,row.record_id?'#'+row.record_id:null].filter(Boolean).join(' · ');
+     title.textContent='Trade details';
      const summary=document.createElement('div');summary.className='trade-breakdown';
-     const fields=[['Total buy-in',displayMoney(row.cost)],['Net proceeds',displayMoney(row.proceeds-row.exit_fee)],
+     const fields=realView?[
+       ['Reported trading spend',displayMoney(basis)],
+       ['Reported fees',displayMoney(reportedFees??fixedDollars(row.fee_cost))],
+       [net<0?'Net loss':'Net profit',displayMoney(net)],
+       ['Return',amountsHidden?'••••':Number.isFinite(net)&&basis>0?(100*net/basis).toFixed(2)+'%':'Unavailable']
+     ]:[['Total buy-in',displayMoney(row.cost)],['Net proceeds',displayMoney(row.proceeds-row.exit_fee)],
        [row.net<0?'Net loss':'Net profit',displayMoney(row.net)],
        ['Return',amountsHidden?'••••':row.cost>0?(100*row.net/row.cost).toFixed(2)+'%':'Unavailable']];
      for(const [label,value] of fields){const text=document.createElement('p');text.textContent=label+' '+value;summary.append(text);}
      const note=document.createElement('p');note.className='muted';note.textContent=
-       [Number.isFinite(recordTime(row))?new Date(recordTime(row)).toLocaleString():null,row.reason?.replaceAll('_',' ')].filter(Boolean).join(' · ');
+       [Number.isFinite(recordTime(row))?new Date(recordTime(row)).toLocaleString():null,(row.reason||row.source)?.replaceAll('_',' ')].filter(Boolean).join(' · ');
      const wrapper=document.createElement('div');wrapper.className='card';card.className='';
      wrapper.append(heading,summary,note,card);list.append(wrapper);
    }
