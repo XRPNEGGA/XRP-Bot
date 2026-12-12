@@ -196,6 +196,13 @@ def owner_account():
     [data-testid="stForm"] [data-testid="stTextInput"] > div:last-child div {background-color:#0D0E13!important;border-color:transparent!important;box-shadow:none!important}
     [data-testid="stForm"] [data-testid="stTextInput"] input {background:#0D0E13!important;padding-left:36px!important;font-size:17px!important}
     [data-testid="stForm"] [data-testid="stTextInput"] button {align-self:stretch!important;height:auto!important;background:#0D0E13!important}
+    /* Keep BaseWeb's focus/error styling from coloring the login border red. */
+    [data-testid="stForm"] [data-testid="stTextInput"] > div:last-child {border-color:#A78BFA!important;outline:none!important;box-shadow:none!important}
+    [data-testid="stForm"] [data-testid="stTextInput"] [data-baseweb="input"],
+    [data-testid="stForm"] [data-testid="stTextInput"] [data-baseweb="base-input"],
+    [data-testid="stForm"] [data-testid="stTextInput"] input {border-color:transparent!important;outline:none!important;box-shadow:none!important}
+    [data-testid="stForm"]:has(.xrp-login-invalid) [data-testid="stTextInput"] > div:last-child {border-color:#FF7692!important}
+    .xrp-login-invalid {color:#FF7692;font-size:14px}
     </style><div class="xrp-login-title">Welcome back!</div>""", unsafe_allow_html=True)
 
     with st.form(
@@ -241,7 +248,7 @@ def owner_account():
                 st.rerun()
 
             else:
-                st.error("Incorrect password.")
+                st.markdown('<div class="xrp-login-invalid" role="alert">Incorrect password.</div>', unsafe_allow_html=True)
 
     return False
 
