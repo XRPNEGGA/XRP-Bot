@@ -78,7 +78,7 @@ def paper_request(method, path, body=None):
         url = st.secrets["PAPER_SERVICE_URL"].rstrip("/")
         token = st.secrets["PAPER_SERVICE_TOKEN"]
 
-        if not url.startswith("https://"):
+        if not (url.startswith("https://") or url == "http://127.0.0.1:8080"):
             return None
 
         response = requests.request(

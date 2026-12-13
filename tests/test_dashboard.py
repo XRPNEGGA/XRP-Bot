@@ -31,6 +31,8 @@ const fields = {};
 const set = (name, value) => fields[name] = value;
 const document = { getElementById: () => ({}), querySelectorAll: () => [] };
 let connected, pending, active, values, spent;
+let realView = false, ownerBalance = false;
+let kalshiPortfolio = null, amountsHidden = false;
 const updateContract = () => {};
 const renderAccountMode = () => {};
 const position = { ticker: 'A', side: 'YES', quantity: 1, cost: 51, entry_fee: 1 };
@@ -45,6 +47,41 @@ renderPaper({ cash: 9975, realized_pnl: -25 });
 assert.equal(fields.chartPnl, '−$0.25');
 renderPaper(null);
 assert.equal(fields.chartPnl, '—');
+
+realView = true;
+ownerBalance = true;
+kalshiPortfolio = {
+    status: 'connected',
+    realized_performance: {net_cents: 3857},
+    open_positions: [],
+    trade_performance: {
+        count: 10,
+        win_rate: 60,
+        incomplete: false,
+        unverified: 0,
+        recent: []
+    }
+};
+
+renderPaper(null);
+assert.equal(fields.pnl, '+$38.57');
+assert.equal(fields.wins, '60.0%');
+assert.equal(fields.trades, '10');
+assert.equal(fields.position, 'No open positions.');
+
+amountsHidden = true;
+renderPaper(null);
+assert.equal(fields.pnl, '••••');
+
+amountsHidden = false;
+ownerBalance = false;
+renderPaper(null);
+assert.equal(fields.pnl, '—');
+assert.equal(fields.trades, 'Unavailable');
+
+realView = false;
+renderPaper({cash: 9975, realized_pnl: -25});
+assert.equal(fields.pnl, '−$0.25');
 """
         subprocess.run(["node"], input=script + harness, text=True, check=True)
 

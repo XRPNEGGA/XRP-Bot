@@ -65,7 +65,7 @@ main{flex:1 1 0;min-height:0;height:auto;width:100%;padding-bottom:20px}
  <svg id="contractChart" class="chart" viewBox="0 0 320 150" role="img" aria-label="Observed contract bid and ask in cents"></svg>
  <div class="row split"><small id="watchStart">—</small><small id="watchEnd">—</small></div>
  <p class="muted"><span class="watch-bid">Bid</span> · <span class="watch-ask">Ask</span> · In-app observations</p>
-</div><div class="card stats demo-only"><div>Total P&L<b id="pnl">—</b></div><div>Win Rate<b id="wins">—</b></div><div>Trades<b id="trades">—</b></div></div><div class="card"><details><summary>Current Trade (Live)　›</summary><p id="position">Connecting to the paper worker…</p><p id="liveDecision" class="muted"></p><div class="row split demo-only"><span>Paper P&amp;L</span><strong id="chartPnl">—</strong></div><p class="demo-only">Realized <span id="realizedPnl">—</span> · Unrealized <span id="unrealizedPnl">—</span></p><label class="demo-only" id="liveStrategyLabel" for="liveStrategy" hidden>Paper position</label><select class="demo-only" id="liveStrategy" hidden></select><button class="activate" id="watchLive" type="button" hidden>Watch live</button><div class="stats demo-only"><div>Entry<b id="entry">—</b></div><div>Current<b id="bid">—</b></div><div>Target<b id="target">—</b></div></div></details></div><div class="card demo-only"><h2>Trade Activity (Live)</h2><p id="activity">No recorded trades.</p></div><details class="card demo-only"><summary>View Full History　›</summary><p id="history" style="white-space:pre-wrap"></p><button id="allTrades" type="button">Browse complete paper history</button></details><div class="card demo-only" id="comparisonResults" hidden>
+</div><div class="card stats"><div>Total P&L<b id="pnl">—</b></div><div>Win Rate<b id="wins">—</b></div><div>Trades<b id="trades">—</b></div></div><div class="card"><details><summary>Current Trade (Live)　›</summary><p id="position">Connecting to the paper worker…</p><p id="liveDecision" class="muted"></p><div class="row split"><span id="performancePnlLabel">Paper P&amp;L</span><strong id="chartPnl">—</strong></div><p>Realized <span id="realizedPnl">—</span> · Unrealized <span id="unrealizedPnl">—</span></p><label class="demo-only" id="liveStrategyLabel" for="liveStrategy" hidden>Paper position</label><select class="demo-only" id="liveStrategy" hidden></select><button class="activate" id="watchLive" type="button" hidden>Watch live</button><div class="stats"><div>Entry<b id="entry">—</b></div><div>Current<b id="bid">—</b></div><div>Target<b id="target">—</b></div></div></details></div><div class="card"><h2>Trade Activity (Live)</h2><p id="activity">No recorded trades.</p></div><details class="card"><summary>View Full History　›</summary><p id="history" style="white-space:pre-wrap"></p><button id="allTrades" type="button">Browse complete paper history</button></details><div class="card demo-only" id="comparisonResults" hidden>
  <h2>Paper strategy comparison</h2>
  <p id="comparisonWindow" class="muted"></p><p id="comparisonSignal" class="muted"></p><details><summary>Skipped market reasons</summary><pre id="comparisonSkips" style="white-space:pre-wrap"></pre><button id="allSkips" type="button">Load complete skip audit</button><pre id="fullSkips" style="white-space:pre-wrap"></pre></details>
  <div class="comparison-results">
@@ -451,7 +451,7 @@ function renderPortfolio(p){
  const cash=accountCash(p);
  const ready=realView?Number.isFinite(cash)&&account?.status==='connected':!!account;
  const equity=realView?cash:account?.equity;
- const positions=realView?null:account?.positions;
+ const positions=realView?account?.positions_cents:account?.positions;
  set('portfolioEquity',displayMoney(equity));set('portfolioCash',displayMoney(cash));
  set('portfolioPositions',displayMoney(positions));set('portfolioCreditLabel',realView?'Portfolio value':'Credit');
  set('portfolioCredit',displayMoney(realView?(ready?fixedDollars(account.portfolio_value_dollars)??account.reported_value:null):account?.credit));
@@ -503,14 +503,14 @@ function renderPortfolio(p){
    if(realView||portfolioFilter==='closed'&&Number.isFinite(row.net)){
      const reportedPnl=fixedDollars(row.realized_pnl_dollars), reportedFees=fixedDollars(row.fees_paid_dollars);
      const realNet=portfolioFilter==='closed'&&Number.isFinite(reportedPnl)&&Number.isFinite(reportedFees)?reportedPnl-reportedFees:null;
-     const net=realView?realNet:row.net;
-     const basis=realView?fixedDollars(row.total_traded_dollars):row.cost;
+     const net=realView?(row.verified===true?row.net:realNet):row.net;
+     const basis=realView&&row.verified!==true?fixedDollars(row.total_traded_dollars):row.cost;
      const result=Number.isFinite(net)?(net>0?'WIN':net<0?'LOSS':'BREAK EVEN'):(row.type||row.status||(row.source?.includes('settlements')?'Settlement':'Activity'));
      const heading=document.createElement('p');heading.className='trade-result '+(net>0?'gain':net<0?'loss':'');
      heading.textContent=[row.ticker||row.market_ticker||'Portfolio activity',row.side?.toUpperCase(),result,row.record_id?'#'+row.record_id:null].filter(Boolean).join(' · ');
      title.textContent='Trade details';
      const summary=document.createElement('div');summary.className='trade-breakdown';
-     const fields=realView?[
+     const fields=realView&&row.verified!==true?[
        ['Reported trading spend',displayMoney(basis)],
        ['Reported fees',displayMoney(reportedFees??fixedDollars(row.fee_cost))],
        [net<0?'Net loss':'Net profit',displayMoney(net)],
@@ -770,7 +770,57 @@ function renderPaper(p){
  if(typeof renderCountdown==='function')renderCountdown();
  const lines=h.slice().reverse().map(x=>x.ticker+' · '+x.side+' · '+x.reason+' · Net '+money(x.net));
  set('activity',lines[0]||'No recorded trades.');set('history',lines.join('\n')||'No recorded trades.');
- updateContract(p);
+ set('performancePnlLabel',realView?'Account P&L':'Paper P&L');
+document.getElementById('allTrades').textContent =
+ realView?'Browse complete Kalshi history':'Browse complete paper history';
+
+if(realView){
+ const account=ownerBalance&&kalshiPortfolio?.status==='connected'
+   ?kalshiPortfolio:null;
+ const stats=account?.trade_performance;
+ const net=account?.realized_performance?.net_cents;
+ const cashText=v=>amountsHidden?'••••':signed(v);
+
+ set('pnl',cashText(net));
+ set('chartPnl',cashText(net));
+ set('realizedPnl',cashText(net));
+
+ const positions=account?.open_positions;
+ set('unrealizedPnl',Array.isArray(positions)&&!positions.length
+   ?cashText(0):'Unavailable');
+
+ set('trades',stats&&!stats.incomplete
+   ?String(stats.count)+(stats.unverified?' verified':'')
+   :'Unavailable');
+
+ set('wins',stats&&!stats.incomplete&&Number.isFinite(stats.win_rate)
+   ?stats.win_rate.toFixed(1)+'%':'—');
+
+ set('position',!account?'Kalshi account unavailable.':
+   !Array.isArray(positions)?'Positions unavailable.':
+   positions.length?positions.map(x=>x.ticker+' · '+x.position_fp+' contracts').join(' | '):
+   'No open positions.');
+
+ set('liveDecision',account
+   ?'Real Mode · Read only · Realized account P&L'
+   :'Verified account data required.');
+
+ for(const id of ['entry','bid','target'])set(id,'—');
+
+ const recent=stats?.recent||[];
+ const realLines=recent.map(x=>[
+   x.ticker,x.side,x.reason,'Net '+cashText(x.net)
+ ].filter(Boolean).join(' · '));
+
+ const notice=!stats||stats.incomplete?'History unavailable or incomplete.':
+   stats.unverified?stats.unverified+' unverified records excluded.':'';
+
+ set('activity',realLines[0]||notice||'No verified trades.');
+ set('history',[...realLines,notice].filter(Boolean).join('\\n')
+   ||'No verified trades.');
+}
+
+updateContract(p);
 }
 const set=(id,v)=>document.getElementById(id).textContent=v;let end=0, lastSecond=null, refreshing=false, expiryRequested=false;
 function tick(){
@@ -874,7 +924,10 @@ function setFrameSize(){
   const top=frame?frame.getBoundingClientRect().top:0;
   const bottom=(viewport?.offsetTop||0)+(viewport?.height||parent.innerHeight);
   // Reserve room for the hosting platform's management overlay.
-  height=Math.max(180,bottom-Math.max(0,top)-64);
+  const standalone = parent.navigator.standalone === true ||
+    parent.matchMedia('(display-mode: standalone)').matches;
+  const reservedSpace = standalone ? 0 : 64;
+  height=Math.max(180,bottom-Math.max(0,top)-reservedSpace);
  }catch{}
  height=Math.floor(height);
  if(height!==lastFrameHeight){

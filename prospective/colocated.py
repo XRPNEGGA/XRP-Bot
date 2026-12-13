@@ -37,13 +37,23 @@ def journal_path(mount, paper_state):
 
 
 def can_record(path):
+    import stat
+
     usage = 0
+
     for name in ("", "-wal", "-shm", "-journal"):
         file = path.with_name(path.name + name)
-        if file.is_symlink() or file.exists() and (not file.is_file() or file.stat().st_nlink != 1):
+
+        try:
+            info = file.lstat()
+        except FileNotFoundError:
+            continue
+
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             return False
-        if file.exists():
-            usage += file.stat().st_size
+
+        usage += info.st_size
+
     stats = os.statvfs(path.parent)
     return stats.f_bavail * stats.f_frsize > RESERVE and usage < JOURNAL_CAP
 

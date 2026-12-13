@@ -8,6 +8,7 @@ import sqlite3
 import time
 
 from portfolio import compact_trade, ledger_events
+from real_trade_history import reconstruct_trade, reconstruct_cycles
 
 RETENTION = 30 * 86400
 LABELS = {"baseline": "Baseline", "every_market": "Every Market", "selective": "Selective"}
@@ -167,13 +168,110 @@ def real_page(portfolio, kind, activity, oldest, offset, *, export=False):
     }
     rows = []
     seen = set()
+    positions = {}
+    conflicts = set()
+    fills = {}
+    incomplete = set(portfolio.get("incomplete") or [])
+
+    required = (
+        "/portfolio/positions",
+        "/historical/positions",
+        "/portfolio/fills",
+        "/historical/fills",
+    )
+
+    complete = all(
+        path in sources and path not in incomplete
+        for path in required
+    )
+
+    for path in required[:2]:
+        for item in sources.get(path, []):
+            ticker = item.get("ticker")
+            if ticker:
+                previous = positions.get(ticker)
+                fields = (
+                    "position_fp",
+                    "realized_pnl_dollars",
+                    "fees_paid_dollars",
+                )
+                if previous and any(
+                    previous.get(k) != item.get(k)
+                    for k in fields
+                ):
+                    conflicts.add(ticker)
+                positions[ticker] = item
+
+    for path in required[2:]:
+        for item in sources.get(path, []):
+            ticker = item.get("ticker") or item.get("market_ticker")
+            if ticker:
+                fills.setdefault(ticker, []).append(item)
+
+    reconstructed = {}
+
+    if complete:
+        for item in sources.get("/portfolio/settlements", []):
+            ticker = item.get("ticker")
+            if ticker in conflicts:
+                continue
+            trade = reconstruct_trade(
+                item,
+                fills.get(ticker, []),
+                positions.get(ticker),
+            )
+            cycles = reconstruct_cycles(
+                item,
+                fills.get(ticker, []),
+                positions.get(ticker),
+            )
+
+            if cycles:
+                reconstructed[ticker] = cycles
+            elif trade is not None:
+                reconstructed[ticker] = [trade]
+
+    ordered_trades = sorted(
+        [row for group in reconstructed.values() for row in group],
+        key=lambda row: (
+            row.get("settled_time") or "",
+            row.get("ticker") or "",
+        ),
+    )
+
+    for record_id, trade in enumerate(ordered_trades, 1):
+        trade["record_id"] = record_id
+
     for path in paths.get(kind, ()):
         for item in sources.get(path, ()):
             if kind == "open" and not nonzero(item.get("position_fp")):
                 continue
             if kind == "pending" and item.get("status") != "resting":
                 continue
+            ticker = item.get("ticker")
+
+            if kind == "closed":
+                if path == "/historical/positions" and ticker in reconstructed:
+                    continue
+
+                if path == "/portfolio/settlements" and ticker in reconstructed:
+                    for trade in reconstructed[ticker]:
+                        matches = (
+                            not activity
+                            or activity == "wins" and trade["net"] > 0
+                            or activity == "losses" and trade["net"] < 0
+                            or activity == "settlement" and trade["reason"] == "settlement"
+                            or activity == "fees" and (
+                                trade["entry_fee"] + trade["exit_fee"] > 0
+                            )
+                        )
+                        if matches:
+                            rows.append(dict(trade, source=path))
+                    continue
+
             match = {
+                "wins": item.get("verified") is True and item.get("net", 0) > 0,
+                "losses": item.get("verified") is True and item.get("net", 0) < 0,
                 "": True, "purchase": item.get("action") == "buy", "sale": item.get("action") == "sell",
                 "settlement": path == "/portfolio/settlements", "deposit": path == "/portfolio/deposits",
                 "withdrawal": path == "/portfolio/withdrawals",

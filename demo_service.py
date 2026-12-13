@@ -445,7 +445,59 @@ class PaperService:
                         return self.respond(503,{"error":"History unavailable"})
                 if self.path=="/kalshi-summary":
                     account = service.account_portfolio()
-                    return self.respond(200,{key: value for key, value in account.items() if key not in ("sources", "incomplete")})
+                    summary = {
+                        key: value for key, value in account.items()
+                        if key not in ("sources", "incomplete")
+                    }
+
+                    if account.get("status") == "connected":
+                        closed = real_page(
+                            account, "closed", "", False, 0,
+                            export=True
+                        )
+                        verified = [
+                            row for row in closed["rows"]
+                            if row.get("verified") is True
+                        ]
+                        count = len(verified)
+                        wins = sum(row["net"] > 0 for row in verified)
+
+                        summary["trade_performance"] = {
+                            "count": count,
+                            "wins": wins,
+                            "win_rate": 100 * wins / count if count else None,
+                            "unverified": len(closed["rows"]) - count,
+                            "incomplete": closed.get("incomplete", True),
+                            "recent": [
+                                {
+                                    key: row.get(key)
+                                    for key in (
+                                        "ticker", "side", "net",
+                                        "reason", "settled_time",
+                                        "record_id"
+                                    )
+                                }
+                                for row in verified[:24]
+                            ]
+                        }
+
+                        sources = account.get("sources", {})
+                        position_path = "/portfolio/positions"
+
+                        if (
+                            position_path in sources
+                            and position_path not in account.get("incomplete", [])
+                        ):
+                            summary["open_positions"] = [
+                                {
+                                    "ticker": row.get("ticker"),
+                                    "position_fp": row.get("position_fp")
+                                }
+                                for row in sources[position_path]
+                                if float(row.get("position_fp") or 0) != 0
+                            ]
+
+                    return self.respond(200, summary)
                 if self.path=="/kalshi-balance":
                     return self.respond(200,service.account_balance())
                 if self.path=="/kalshi-portfolio":
@@ -477,4 +529,4 @@ class PaperService:
                     return self.respond(503,{"error":"Paper state could not be saved"})
                 except (ValueError,TypeError):
                     return self.respond(400,{"error":"Invalid control request"})
-        return ThreadingHTTPServer(("0.0.0.0",port),Handler)
+        return ThreadingHTTPServer(("127.0.0.1",port),Handler)

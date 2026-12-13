@@ -19,7 +19,7 @@ ROUTES = {
     "/portfolio/positions": ("market_positions", "ticker position_fp market_exposure_dollars realized_pnl_dollars fees_paid_dollars total_traded_dollars last_updated_ts"),
     "/portfolio/orders": ("orders", "order_id ticker status side action created_time last_update_time initial_count_fp fill_count_fp remaining_count_fp yes_price_dollars no_price_dollars maker_fees_dollars taker_fees_dollars"),
     "/portfolio/fills": ("fills", "fill_id trade_id ticker market_ticker side action outcome_side count_fp yes_price_dollars no_price_dollars created_time fee_cost"),
-    "/portfolio/settlements": ("settlements", "ticker market_result settled_time yes_count_fp no_count_fp yes_total_cost_dollars no_total_cost_dollars revenue_dollars fee_cost"),
+    "/portfolio/settlements": ("settlements", "ticker market_result settled_time yes_count_fp no_count_fp yes_total_cost_dollars no_total_cost_dollars revenue revenue_dollars fee_cost"),
     "/historical/positions": ("market_positions", "ticker position_fp realized_pnl_dollars fees_paid_dollars total_traded_dollars last_updated_ts"),
 }
 ROUTES.update({
@@ -173,6 +173,30 @@ def refresh_portfolio(key_id, key_file, publish_balance=None):
                 result["incomplete"].append(path)
         except ReadFailure:
             result["incomplete"].append(path)
+    position_path = "/portfolio/positions"
+    result["positions_cents"] = None
+
+    if (
+        position_path in result["sources"]
+        and position_path not in result["incomplete"]
+    ):
+        from decimal import Decimal, InvalidOperation
+
+        try:
+            quantities = [
+                Decimal(str(row["position_fp"]))
+                for row in result["sources"][position_path]
+            ]
+
+            if all(q.is_finite() for q in quantities):
+                if all(q == 0 for q in quantities):
+                    result["positions_cents"] = 0
+                elif type(result.get("reported_value")) is int:
+                    result["positions_cents"] = result["reported_value"]
+
+        except (InvalidOperation, KeyError, ValueError, TypeError):
+            pass
+
     result["realized_performance"] = realized_performance(result["sources"], result["incomplete"])
     return result
 
