@@ -11,7 +11,7 @@ import time
 
 MIB = 1024 * 1024
 RESERVE = 1024 * MIB
-JOURNAL_CAP = 512 * MIB
+JOURNAL_CAP = 5 * 1024 * MIB
 RETRY_SECONDS = 30
 LOG = logging.getLogger(__name__)
 

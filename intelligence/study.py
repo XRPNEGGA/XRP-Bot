@@ -150,7 +150,48 @@ def main():
         if args.decision_output:
             args.decision_output.write_bytes(canonical(details)+b"\n")
     else:
-        data=prospective_report(args.journal,args.manifest,args.prediction_log,args.baseline_export,args.comparison_export)
+        from prospective.research_registry import (
+            locked_registry, load_registry, complete, atomic_write
+        )
+
+        import hashlib
+
+        key = hashlib.sha256(
+            args.manifest.read_bytes()
+        ).hexdigest()
+
+        with locked_registry() as root:
+            registry = load_registry(root)
+
+            if key not in registry["active"]:
+                raise ValueError(
+                    "Research must be registered before collection begins"
+                )
+
+            saved = root / "active" / (key + ".json")
+
+            if saved.read_bytes() != args.manifest.read_bytes():
+                raise ValueError("Research manifest mismatch")
+
+
+        data = prospective_report(
+            args.journal,
+            args.manifest,
+            args.prediction_log,
+            args.baseline_export,
+            args.comparison_export
+        )
+
+        atomic_write(args.output, canonical(data)+b"\n")
+
+        try:
+            complete(key, args.output)
+            print("Research completed and archived")
+        except ValueError as exc:
+            print(f"Research remains protected: {exc}")
+
+        return
+
     args.output.write_bytes(canonical(data)+b"\n")
 
 
