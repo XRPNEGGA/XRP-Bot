@@ -88,6 +88,13 @@ def register(manifest_path, root=ROOT):
     if end - start < 30 * 86400000:
         raise ValueError("Minimum 30-day research required")
 
+    import time
+
+    if start <= int(time.time() * 1000):
+        raise ValueError(
+            "Research must be registered before collection begins"
+        )
+
     key = hashlib.sha256(raw).hexdigest()
 
     with locked_registry(root) as root:
